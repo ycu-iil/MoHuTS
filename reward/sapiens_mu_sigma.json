@@ -1,0 +1,21 @@
+{
+  "mu": 0.8143411650271039,
+  "sigma": 0.04471176710678626,
+  "n_pairs": 584,
+  "dropped": {
+    "pairs_missing": 9,
+    "H": {
+      "too_long": 8,
+      "invalid": 0,
+      "error": 0
+    },
+    "L": {
+      "too_long": 0,
+      "invalid": 0,
+      "error": 0
+    }
+  },
+  "source": "/data/yoshimura/project/BioPhi-2021-publication/data/sabdab/TheraSAbDab_clean.tsv",
+  "max_len": 128,
+  "method": "mu=mean(raw); sigma=std(raw); raw=BioPhiReward._sapiens_mean (current env)"
+}

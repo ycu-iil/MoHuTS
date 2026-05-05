@@ -1,0 +1,46 @@
+output_dir: generation_results/test_ab2_cdr_oasis_tm_aggrescan_pertuzumab
+max_generations: 5
+debug: false
+root: sandbox/start_parental_pertuzumab.fa
+node_class: AntibodyNode
+transition_class: HumanizeThenMutate
+transition_args:
+  top_k: 16
+  mutate_chains:
+  - H
+  - L
+  humanize_enable: false
+reward_class: HumannessReward01
+reward_args:
+  oasis_db: ${OASIS_DB_PATH}
+  tm_model_path: transition/ablang2_tm_lgbm.pkl
+  w_sapiens: 0.35
+  w_oasis: 0.25
+  w_humatch: 0.0
+  w_tm: 0.15
+  w_cdr_rmsd: 0.15
+  w_rosetta: 0.0
+  w_aggrescan: 0.1
+  start_mouse_vh: EVQLQQSGPELVKPGTSVKISCKASGFTFTDYTMDWVKQSHGKSLEWIGDVNPNSGGSIYNQRFKGKASLTVDRSSRIVYMELRSLTFEDTAVYYCARNLGPSFYFDYWGQGTTLTVSS
+  start_mouse_vl: DTVMTQSHKIMSTSVGDRVSITCKASQDVSIGVAWYQQRPGQSPKLLIYSASYRYTGVPDRFTGSGSGTDFTFTISSVQAEDLAVYYCQQYYIYPYTFGGGTKLEIK
+  ab2_enable: true
+  ab2_overwrite: false
+  ab2_numbering: imgt
+  ab2_out_dir: sandbox/ab2_pertuzumab_cdr
+  w_tap: 0.0
+  w_lap: 0.0
+  w_mhc: 0.0
+  cdr_rmsd_max: 5.0
+policy_class: UCT
+policy_args:
+  c: 0.01
+  best_rate: 0.5
+generator_args:
+  n_eval_width: 1
+  n_eval_iters: 1
+  n_tries: 1
+  avoid_duplicates: true
+  discard_unneeded_states: false
+  info_interval: 10
+silent: false
+generator_class: MCTS
