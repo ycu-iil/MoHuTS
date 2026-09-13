@@ -1,0 +1,7 @@
+# Also install ANARCI/HMMER, OpenMM and pdbfixer before these packages;
+# see docs/installation.md. Install torch==2.5.1 for your platform first.
+-r requirements.txt
+ablang2==0.2.1
+lightgbm==4.6.0
+scikit-learn==1.8.0
+ImmuneBuilder==1.2

@@ -1,5 +1,52 @@
 # Review status — 2026-09-13
 
+## User guide and installation update
+
+The top-level README now documents setup, the Sapiens-only Quick start,
+multi-objective execution, user-supplied VH/VL inputs, settings and outputs.
+The full native dependency and external-resource instructions are in
+`docs/installation.md`. `requirements.txt` provides core dependencies;
+`requirements-full.txt` adds Tm and structure-prediction packages. The original
+environment snapshot is retained for provenance. This documentation update
+does not change the search code, reward functions or example YAML settings.
+
+Validation was performed in a fresh virtual environment on macOS arm64 with
+Python 3.12.4, PyTorch 2.5.1 and the packages in `requirements.txt`:
+
+- Dependency installation succeeded and `python -m pip check` found no conflicts.
+- `python -m tests.check_official_oasis` passed.
+- `python -m unittest tests.test_reward_integration -v` passed all four tests.
+- An additional synthetic pipeline check loaded the real ChemTSv3 1.0.0 MCTS
+  and the official OASis reward with the fixture DB. Only mutation proposals
+  were replaced in memory with fixed synthetic children. Calling
+  `generate(max_generations=2)`, `plot(save_only=True)` and `analyze()` exited
+  successfully. After process exit, its CSV was 352 bytes with two data rows;
+  configuration, log and plot files were also present.
+
+The synthetic output check used OASis alone and did not perform model inference.
+The Sapiens-only example was then tested separately with real Sapiens and
+ANARCII inference, changing only its output directory to a temporary path:
+
+- The official Sapiens VH/VL/tokenizer assets totaled about 4.6 MB and were
+  downloaded into a temporary cache.
+- An initial run exposed a pre-existing `PYTHONPATH` pointing to another
+  application's Python packages. This let pip mistakenly satisfy the ANARCII
+  `msgpack` dependency outside the new environment. The dependency was installed
+  inside the environment and the README now clears `PYTHONPATH` before pip
+  installation and validation.
+- The corrected run exited successfully in 7.123 seconds, excluding the initial
+  model download. Both chains were numbered successfully, with no alignment
+  failure messages. All 32 proposed substitutions were outside Kabat CDRs.
+- The resulting CSV was 760 bytes with two distinct non-parental sequences;
+  normalized Sapiens scores were approximately 0.10555 and 0.10558. Each had
+  one framework mutation and unchanged CDR sequences.
+- All core dependency pins and PyTorch 2.5.1 were checked again with
+  `PYTHONPATH` cleared. `pip check` and all four integration tests passed.
+
+The real OASis DB, AbLang2/Tm and ABodyBuilder2 inference have not been tested
+together in a full multi-objective run. The Linux full-environment recipe has
+not been executed from a clean environment.
+
 ## Scope of this update
 
 The baseline is the May 5 ChemTSv3 antibody port, commit
@@ -58,22 +105,20 @@ Completed for this update:
   threshold, transition arguments and UCT arguments. All Python files parse,
   and the Git diff passes whitespace checks.
 
-The ChemTSv3 integration tests are supplied in
-`tests/test_reward_integration.py` but were **not executed in this update**.
-The local environment lacks the required dependencies and had insufficient
-disk space to add a validation environment. Automatic approval review rejected
-transferring the validation package to the compute server, so that transfer
-was not performed. The five-parent comparison against the real OASis DB was
-also not rerun here. No production jobs were changed or launched.
+The ChemTSv3 integration tests were not executed during the initial OASis
+update; they subsequently passed during the user-guide update described above.
+The five-parent comparison against the real OASis DB has not been rerun here.
+No production jobs were changed or launched.
 
 ## Remaining review items
 
 - The May review reported that the standard ChemTSv3 CSV output remained
-  empty despite reward updates. That historical issue is not addressed by
-  the OASis update; do not treat the full output pipeline as validated.
+  empty despite reward updates. The synthetic pipeline now saves nonempty
+  CSV output, but the original issue has not been reproduced or resolved
+  with real model inference.
 - Full multi-objective generation requires the external DB and model assets.
   API/scorer checks alone do not validate ABodyBuilder2/Tm inference or a
   complete GPU search.
-- The dependency file remains the May environment snapshot. Packaging for
-  a portable clean installation and public redistribution of the trained
-  Tm model remain open review items.
+- Core dependency installation is now checked on macOS arm64 / Python 3.12.4.
+  The full Linux environment, extension license and public redistribution of
+  the trained Tm model remain open review items.

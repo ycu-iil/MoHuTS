@@ -1,0 +1,17 @@
+# Core dependencies for the Sapiens-only example and API checks.
+# Install a platform-appropriate torch==2.5.1 build first; see README.md.
+# ChemTSv3 1.0.0 does not declare its dependencies in wheel metadata.
+chemtsv3==1.0.0
+numpy==1.26.4
+pandas==2.3.3
+matplotlib==3.10.7
+rdkit==2023.9.6
+ipython==9.10.0
+transformers==4.43.4
+pyyaml==6.0.3
+psutil==7.2.2
+sapiens==1.1.0
+abnumber==0.4.4
+anarcii==2.0.6
+biopython==1.87
+joblib==1.5.3
