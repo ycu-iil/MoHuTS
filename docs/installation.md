@@ -102,4 +102,4 @@ Results are written beneath
 `generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
 Check initialization messages, candidate records and the CSV before increasing
 the budget. See [outputs](../README.md#outputs) and
-[troubleshooting](../README.md#troubleshooting).
+[troubleshooting](development.md#troubleshooting).

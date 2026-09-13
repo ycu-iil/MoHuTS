@@ -4,7 +4,9 @@
 
 The top-level README now documents setup and a four-objective Pertuzumab
 Quick start, user-supplied VH/VL inputs, settings and outputs. The Sapiens-only
-installation check is an optional diagnostic in `docs/development.md`.
+installation check and troubleshooting details are in `docs/development.md`.
+The README follows the PROTAC-TS user-guide structure; validation history is kept
+in this status document.
 The full native dependency and external-resource instructions are in
 `docs/installation.md`. `requirements.txt` provides core dependencies;
 `requirements-full.txt` adds Tm and structure-prediction packages. The original
