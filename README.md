@@ -170,8 +170,8 @@ and [AGGRESCAN](https://doi.org/10.1186/1471-2105-8-65).
 
 ## License
 
-The extension's code license and redistribution terms for the included Tm model
-remain to be confirmed; see [LICENSE_NOTES.md](LICENSE_NOTES.md).
+See [LICENSE_NOTES.md](LICENSE_NOTES.md) for the current distribution notes,
+including those for the supplied Tm model.
 External software, databases and pretrained weights retain their respective licenses.
 
 ## Contact
