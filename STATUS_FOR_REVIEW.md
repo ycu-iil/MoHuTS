@@ -2,8 +2,9 @@
 
 ## User guide and installation update
 
-The top-level README now documents setup, the Sapiens-only Quick start,
-multi-objective execution, user-supplied VH/VL inputs, settings and outputs.
+The top-level README now documents setup and a four-objective Pertuzumab
+Quick start, user-supplied VH/VL inputs, settings and outputs. The Sapiens-only
+installation check is an optional diagnostic in `docs/development.md`.
 The full native dependency and external-resource instructions are in
 `docs/installation.md`. `requirements.txt` provides core dependencies;
 `requirements-full.txt` adds Tm and structure-prediction packages. The original
@@ -32,8 +33,8 @@ ANARCII inference, changing only its output directory to a temporary path:
 - An initial run exposed a pre-existing `PYTHONPATH` pointing to another
   application's Python packages. This let pip mistakenly satisfy the ANARCII
   `msgpack` dependency outside the new environment. The dependency was installed
-  inside the environment and the README now clears `PYTHONPATH` before pip
-  installation and validation.
+  inside the environment and the installation guides now clear `PYTHONPATH`
+  before pip installation and validation.
 - The corrected run exited successfully in 7.123 seconds, excluding the initial
   model download. Both chains were numbered successfully, with no alignment
   failure messages. All 32 proposed substitutions were outside Kabat CDRs.

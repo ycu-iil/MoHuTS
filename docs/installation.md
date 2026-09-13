@@ -2,7 +2,7 @@
 
 Use this guide for the
 [multi-objective example](../config/humanize_pertuzumab_ab2_cdr_5gen.yaml).
-For the smaller Sapiens-only example, follow the [README](../README.md).
+It expands the setup instructions in the [README](../README.md#how-to-set-up).
 The full installation and model-inference workflow remains to be validated
 from a clean environment; versions below follow the recorded environment
 and upstream installation requirements.
@@ -10,7 +10,7 @@ and upstream installation requirements.
 ## 1. Create a separate environment
 
 This example targets Linux with Conda or Mamba. Start from the repository root.
-If the README's virtual environment is active, first run `deactivate`.
+If a Python virtual environment is active, first run `deactivate`.
 Install native dependencies before pip packages:
 
 ```bash
@@ -82,12 +82,12 @@ For offline compute nodes, prepare assets with the same package versions
 and documented cache locations before starting a search. Replacing the Tm
 predictor also requires checking its expected AbLang2 features and calibration.
 
-Both supplied configurations use `humanize_enable: false`. Enabling the optional
+The example uses `humanize_enable: false`. Enabling the optional
 initial humanization step additionally requires the
 [BioPhi CLI](https://github.com/Merck/BioPhi#2-install-biophi-using-conda) and a
 valid `OASIS_DB_PATH`, even if the OASis reward weight is zero. That path has not
 been validated here and is not part of the Quick start. AGGRESCAN is implemented locally;
-the examples do not require Rosetta, Humatch or NetMHCIIpan executables.
+the example does not require Rosetta, Humatch or NetMHCIIpan executables.
 
 ## 4. Run the example
 

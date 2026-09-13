@@ -1,4 +1,5 @@
-# Core dependencies for the Sapiens-only example and API checks.
+# Core dependencies, also included by requirements-full.txt.
+# For standalone development checks, see docs/development.md.
 # Install a platform-appropriate torch==2.5.1 build first; see README.md.
 # ChemTSv3 1.0.0 does not declare its dependencies in wheel metadata.
 chemtsv3==1.0.0

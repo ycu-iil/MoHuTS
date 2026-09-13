@@ -10,112 +10,84 @@ single-residue substitutions and Monte Carlo tree search to explore candidates.
 - **Objectives:** OASis humanness, predicted melting temperature (Tm), CDR structural
   similarity and an AGGRESCAN-based aggregation score.
 
-Start with the Sapiens-only example below. The multi-objective example requires
-additional models and the external OASis database. See
-[validation](#validation-and-current-limitations) for the scope of the available
-checks and [license](#license) for distribution status.
+The Quick start runs a short multi-objective search using the included parental
+VH/VL sequences for the Pertuzumab example. After running this example, use the
+[detailed workflow](#detailed-workflow) to optimize your own antibody sequences.
 
 ## How to set up
 
 ### Requirements
 
-Use **Python 3.11 or 3.12** and **ChemTSv3 1.0.0** in a dedicated environment.
-Core installation, API checks and the Sapiens-only example were verified on
-macOS arm64 with Python 3.12.4. The full structure-prediction setup is described
-for Linux but has not yet been validated from a clean environment. Windows has
-not been validated.
+The setup below targets **Linux with Conda or Mamba**, **Python 3.11** and
+**ChemTSv3 1.0.0**. It includes the dependencies for all four objectives.
+The OASis database requires approximately **22 GB uncompressed**, with additional
+space needed for downloads, model weights and outputs. Network access is needed
+to obtain the database and pretrained models; see the
+[external resources guide](docs/installation.md#2-obtain-the-oasis-v1-database).
 
 | Component | Version | Used for |
 | --- | --- | --- |
 | ChemTSv3 | 1.0.0 | MCTS, UCT and result logging |
 | PyTorch | 2.5.1 | Neural-network inference |
-| Sapiens | 1.1.0 | Mutation proposals and the Sapiens-only example |
+| Sapiens | 1.1.0 | Mutation proposals |
 | AbNumber / ANARCII | 0.4.4 / 2.0.6 | Antibody numbering for mutation proposals |
-| AbLang2 / LightGBM | 0.2.1 / 4.6.0 | Tm prediction; multi-objective example only |
-| ImmuneBuilder | 1.2 | ABodyBuilder2 structures; multi-objective example only |
+| AbLang2 / LightGBM | 0.2.1 / 4.6.0 | Tm prediction |
+| ImmuneBuilder | 1.2 | ABodyBuilder2 structures for CDR-RMSD evaluation |
 
-Core dependencies are listed in [requirements.txt](requirements.txt).
+Python dependencies are listed in [requirements-full.txt](requirements-full.txt),
+which includes the core packages in [requirements.txt](requirements.txt).
 The original [requirements_current_venv.txt](requirements_current_venv.txt) is an
 environment snapshot, including a Linux CPU-specific PyTorch build; use the
 instructions here for a new installation.
 
-### Installation: Sapiens-only example
+### Installation
 
 Clone the repository and run subsequent commands from its root directory:
 
 ```bash
 git clone https://github.com/ycu-iil/chemtsv3-antibody-port-review.git
 cd chemtsv3-antibody-port-review
-python3.11 -m venv .venv
-source .venv/bin/activate
+conda create -n chemtsv3-antibody-full -c conda-forge -c bioconda \
+  python=3.11 pip openmm=8.5.1 pdbfixer anarci hmmer
+conda activate chemtsv3-antibody-full
 unset PYTHONPATH
-python -m pip install --upgrade pip
 ```
 
-If using Python 3.12, replace `python3.11` with `python3.12` in the environment
-creation command.
+ANARCI/HMMER and OpenMM/pdbfixer are needed by the structure-prediction workflow.
 Clearing `PYTHONPATH` prevents packages from another Python installation from
 being mistaken for dependencies installed in this environment.
 
-Install PyTorch for your platform. For **Linux CPU**:
+Install PyTorch and the Python dependencies. For **Linux CPU**:
 
 ```bash
 python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-```
-
-For **macOS**, use `python -m pip install torch==2.5.1`. For Linux CUDA, select
-a matching 2.5.1 build from the
-[PyTorch instructions](https://pytorch.org/get-started/previous-versions/#v251).
-Then install the remaining dependencies:
-
-```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-full.txt
 python -m pip check
 ```
 
-Sapiens downloads its model weights on first use, so initial execution requires
-network access. The full BioPhi application is not needed for the supplied
-configurations, which use `humanize_enable: false`.
+For Linux CUDA, replace the PyTorch command with
+a matching 2.5.1 build from the
+[PyTorch instructions](https://pytorch.org/get-started/previous-versions/#v251).
+Complete the [database and model preparation](docs/installation.md#2-obtain-the-oasis-v1-database)
+before running the example. That guide also covers dependency checks and offline
+preparation. The BioPhi application is not required for the example, which uses
+`humanize_enable: false` and calculates OASis identity directly.
 
-For the multi-objective example, follow the separate
-[full environment and external resources guide](docs/installation.md).
+Core installation and component checks have been verified on macOS arm64 with
+Python 3.12.4. The full Linux installation and four-objective run have not yet
+been validated together; see [validation](#validation-and-current-limitations).
 
 ## Quick start
 
-### 1. Run the Sapiens-only example
+### 1. Run the Pertuzumab example
 
 The included [FASTA](sandbox/start_parental_pertuzumab.fa) contains the parental
-VH/VL pair used in the Pertuzumab example. The
-[Sapiens-only configuration](config/humanize_pertuzumab_smoke.yaml) disables
-OASis, Tm, structure prediction and the aggregation reward. It does not need
-the OASis DB, the Tm predictor or ABodyBuilder2 weights.
+VH/VL pair used in this example. Sapiens proposes substitutions, and the search
+evaluates candidates using OASis humanness, predicted Tm, CDR-RMSD and the
+AGGRESCAN-based score.
 
-```bash
-env -u PYTHONPATH python -m chemtsv3.cli.generation \
-  -c config/humanize_pertuzumab_smoke.yaml
-```
-
-This example sets `max_generations: 2`. All proposed children are eligible for
-evaluation (`n_eval_width: .inf`), but this non-batched search stops after two
-newly evaluated unique sequences. It is an installation check, not the
-multi-objective search described below.
-
-On the validation Mac, this example took about 7 seconds after the initial
-Sapiens download and saved two candidate sequences. Runtime depends on hardware
-and cached assets.
-
-### 2. Inspect the results
-
-Each execution creates a timestamped directory beneath
-`generation_results/smoke_pertuzumab/`. After the process exits, inspect its log
-and CSV. A successful check should produce candidate sequences and numeric
-rewards. See [outputs](#outputs) and [troubleshooting](#troubleshooting), including
-the historical empty-CSV issue.
-
-### 3. Run the multi-objective example
-
-After completing the [full setup](docs/installation.md), activate that environment
-and specify the **uncompressed** OASis v1 database:
+With the environment above activated, specify the **uncompressed** OASis v1
+database and run from the repository root:
 
 ```bash
 export OASIS_DB_PATH=/absolute/path/to/OASis_9mers_v1.db
@@ -123,11 +95,24 @@ env -u PYTHONPATH python -m chemtsv3.cli.generation \
   -c config/humanize_pertuzumab_ab2_cdr_5gen.yaml
 ```
 
-The [configuration](config/humanize_pertuzumab_ab2_cdr_5gen.yaml) sets a budget of
-five newly evaluated unique sequences, with one candidate evaluated per expansion.
-This is one short search, **not five independent runs**. Structure inference
-makes it more expensive than the Sapiens-only check; a runtime benchmark for
-this port has not yet been established.
+The [configuration](config/humanize_pertuzumab_ab2_cdr_5gen.yaml) sets
+`max_generations: 5`: one short search with a budget of five newly evaluated
+unique candidate sequences and one candidate evaluated per expansion. Runtime
+depends on hardware, model downloads and structure prediction; a benchmark for
+this example has not yet been established.
+
+### 2. Inspect the results
+
+Each execution creates a timestamped directory beneath
+`generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
+After the process exits, check the log for scorer initialization errors and
+inspect the CSV for candidate sequences, combined rewards and the four objective
+scores. See [outputs](#outputs) for the file format and
+[troubleshooting](#troubleshooting) if the CSV is empty.
+
+Use this short run to check your setup before increasing the search budget in
+`max_generations`. Follow the workflow below to change the input antibody and
+its reference sequences.
 
 ## Detailed workflow
 
@@ -180,13 +165,12 @@ reward = OASis^0.4 × Tm_score^0.2 × CDR_score^0.1 × aggregation_score^0.3
 OASis counts overlapping 9-residue windows found in at least 10% of eligible
 human subjects and pools human-window counts across both chains. This is
 **identity on a 0–1 scale**, not a percentile. Keep the official reward class
-selected for this metric. The legacy class used by the Sapiens-only example
-would use a different OASis metric if its OASis weight were enabled.
+selected for this metric.
 
-Sapiens still proposes mutations when `w_sapiens: 0.0`. Rosetta, Humatch, TAP,
-LAP and MHC objectives are disabled in both supplied configurations; their
-external tools are not required for these examples. AGGRESCAN scoring is
-implemented locally and needs no external executable.
+Sapiens proposes mutations; its score is not a reward objective in this
+configuration (`w_sapiens: 0.0`). Rosetta, Humatch, TAP, LAP and MHC objectives
+are disabled in the example. AGGRESCAN scoring is implemented locally and
+needs no external executable.
 
 ### 3. Run your configuration
 
@@ -206,13 +190,13 @@ random seed; a seed alone does not establish equivalence across software version
 | --- | --- |
 | `root` | Input FASTA path, relative to the repository root or absolute |
 | `output_dir` | Parent directory for timestamped run directories |
-| `max_generations` | Budget of newly evaluated unique sequences; `2` or `5` in the supplied examples |
-| `seed` | Random seed; unset in the supplied examples |
+| `max_generations` | Budget of newly evaluated unique sequences; `5` in the example |
+| `seed` | Random seed; unset in the example |
 | `transition_args.top_k` | Maximum candidate mutation positions per chain |
 | `transition_args.mutate_chains` | Chains to mutate: `[H, L]`, `[H]` or `[L]` |
 | `transition_args.humanize_enable` | `false` starts point mutations immediately; the optional `true` path requires the BioPhi CLI and OASis DB and has not been validated here |
 | `reward_class` | Use `HumannessRewardOfficialOASis01` for official OASis identity |
-| `reward_args.oasis_db` | Database path; the examples use `${OASIS_DB_PATH}` |
+| `reward_args.oasis_db` | Database path; the example uses `${OASIS_DB_PATH}` |
 | `reward_args.oasis_min_fraction_subjects` | OASis prevalence threshold; `0.10` is relaxed |
 | `reward_args.tm_model_path` | Trained Tm predictor, required when `w_tm > 0` |
 | `reward_args.w_*` | Nonnegative component weights; enabled weights are normalized to sum to one |
@@ -226,8 +210,7 @@ random seed; a seed alone does not establish equivalence across software version
 | `generator_args.logging_interval` | Log-flush interval; use `1` for short diagnostic runs |
 | `generator_args.save_on_completion` | Request a checkpoint; disabled by default |
 
-Full examples: [Sapiens only](config/humanize_pertuzumab_smoke.yaml) and
-[multi-objective](config/humanize_pertuzumab_ab2_cdr_5gen.yaml).
+See the complete [example configuration](config/humanize_pertuzumab_ab2_cdr_5gen.yaml).
 ChemTSv3 supplies MCTS and UCT; antibody extensions live in [node/](node),
 [transition/](transition) and [reward/](reward).
 
@@ -250,38 +233,23 @@ The active component columns for the multi-objective example are `_oasis_01`,
 also have columns containing zero. Tm and CDR columns are **normalized scores**,
 not raw temperatures or RMSDs.
 
-Both the Sapiens-only example and a synthetic OASis check produced CSVs with two
-data rows, logs, configurations and plots. The historical empty-CSV report for
-the full multi-objective port has not been reproduced or resolved: check for a
-header and data rows before starting a larger experiment. PDB export is not
-guaranteed for every candidate; the primary search output is the
-sequence-and-score table.
+The historical empty-CSV report for the full multi-objective port has not been
+reproduced or resolved: check for a header and data rows before starting a larger
+experiment. PDB export is not guaranteed for every candidate; the primary search
+output is the sequence-and-score table.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Antibody class cannot be imported | Run from the repository root, activate the intended environment, install `requirements.txt`, and check `python -m pip show chemtsv3` reports 1.0.0 |
+| Antibody class cannot be imported | Run from the repository root, activate the intended environment, complete the installation above, and check `python -m pip show chemtsv3` reports 1.0.0 |
 | `OASis database not found` | Set `OASIS_DB_PATH` to a readable, uncompressed `OASis_9mers_v1.db` |
-| Tm model missing or cannot be loaded | Check `tm_model_path` and the full dependencies; use the Sapiens-only example if the model is unavailable |
+| Tm model missing or cannot be loaded | Check `tm_model_path`, the included predictor file and the AbLang2/LightGBM dependencies; see [model preparation](docs/installation.md#3-prepare-model-assets) |
 | ABodyBuilder2/CDR-RMSD initialization fails | Check ANARCI/HMMER, OpenMM, pdbfixer, weights and parental references; the official wrapper stops when requested objectives fail to initialize |
 | `AbChain alignment failed` | Check VH/VL order, variable-domain sequences and AbNumber/ANARCII. The current transition continues without CDR exclusion on numbering failure; reject such a run if CDR preservation is required |
 | Empty CSV | Wait for process exit, inspect errors, and set `logging_interval: 1` inside `generator_args` for a short rerun. This is a diagnostic setting, not a confirmed fix for the historical issue |
 
 ## Validation and current limitations
-
-Run SQLite fixture checks with standard Python, without an external DB or models:
-
-```bash
-python -m tests.check_official_oasis
-```
-
-After installing the core dependencies, test class loading and reward evaluation
-through ChemTSv3 using a synthetic OASis database:
-
-```bash
-python -m unittest tests.test_reward_integration -v
-```
 
 The following checks were completed on macOS arm64 / Python 3.12.4 with
 `torch==2.5.1` and [requirements.txt](requirements.txt):
@@ -292,12 +260,14 @@ The following checks were completed on macOS arm64 / Python 3.12.4 with
 | Synthetic SQLite OASis fixture checks | Passed |
 | ChemTSv3 API integration tests | 4 tests passed |
 | MCTS generation, CSV saving, plotting and analysis with synthetic inputs | Passed; 2 data rows saved |
-| Sapiens-only example with actual model inference | Passed; 2 distinct non-parental sequences, successful VH/VL numbering and nonempty CSV |
+| Sapiens proposal and numbering check with actual model inference | Passed; 2 distinct non-parental sequences, successful VH/VL numbering and nonempty CSV |
 | Full example with real OASis DB and Tm/ABodyBuilder2 inference | Not run in this validation |
 
-See [validation status and provenance](STATUS_FOR_REVIEW.md) for details.
+See [validation status and provenance](STATUS_FOR_REVIEW.md) for details and
+[development checks](docs/development.md) for test commands and an optional
+Sapiens-only installation check.
 Full multi-objective inference and result saving remain to be validated together
-from a clean installation. These short examples do not reproduce the separate
+from a clean installation. The short example does not reproduce the separate
 production framework or its full manuscript experiments.
 
 ## Citation
