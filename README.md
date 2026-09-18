@@ -1,6 +1,7 @@
-# Antibody optimization with ChemTSv3
+# MoHuTS: Model-Guided Multi-Objective Tree Search for Antibody Humanization
 
-This repository extends [ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3)
+MoHuTS (Multi-objective Humanization Tree Search) extends
+[ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3)
 for antibody humanization and developability optimization. Starting from paired
 heavy-chain (VH) and light-chain (VL) sequences, Sapiens proposes substitutions
 and Monte Carlo tree search explores candidates using OASis humanness, predicted
@@ -26,8 +27,8 @@ The installation below targets Linux with Conda or Mamba and Python 3.11.
 Clone the repository and install the dependencies from its root directory:
 
 ```bash
-git clone https://github.com/ycu-iil/chemtsv3-antibody-port-review.git
-cd chemtsv3-antibody-port-review
+git clone https://github.com/ycu-iil/MoHuTS.git
+cd MoHuTS
 conda create -n chemtsv3-antibody-full -c conda-forge -c bioconda \
   python=3.11 pip openmm=8.5.1 pdbfixer anarci hmmer
 conda activate chemtsv3-antibody-full
@@ -176,6 +177,6 @@ External software, databases and pretrained weights retain their respective lice
 
 ## Contact
 
-Use [GitHub Issues](https://github.com/ycu-iil/chemtsv3-antibody-port-review/issues)
+Use [GitHub Issues](https://github.com/ycu-iil/MoHuTS/issues)
 for questions and bug reports. Include the configuration, software versions and
 error output needed to reproduce the problem.
