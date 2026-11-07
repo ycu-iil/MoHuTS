@@ -1,33 +1,10 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-"""
-tap_reward.py
--------------
-TAP (Therapeutic Antibody Profiler) 風の developability スコアを計算する
-ヘルパークラス。
+"""TAP-inspired developability scoring from supplied ABodyBuilder2 models.
 
-・ABodyBuilder2 の初期化・predict は行わない
-・HumannessReward01 などの側で AB2 モデルを作成して渡す
-・score_01(node, model) -> 0-1 を返す
-
-TAP 論文 (Raybould et al., PNAS 2019) の指標:
-  1. total CDR length
-  2. PSH (patches of surface hydrophobicity) in CDR vicinity
-  3. PPC (patches of positive charge) in CDR vicinity
-  4. PNC (patches of negative charge) in CDR vicinity
-  5. SFvCSP (surface Fv charge symmetry parameter)
-
-total CDR length はメトリクスとしては計算するが、TAP スコアには使わない。
-PSH / PPC / PNC / SFvCSP の 4 指標を「閾値ベタ切り無し」の連続スケールに変換し、
-その平均値を TAP スコア（0-1）とする。
-
-NOTE:
-  ログ上 PSH が 200 以上になりやすく、従来のガウス型変換 (exp(-0.5*z^2)) だと
-  psh_score が 1e-4 付近へ飽和して TAP が 0.1 付近に固まりやすい場合がある。
-  そこで PSH の変換を tail の重い Laplace 型 (exp(-|z|)) に切り替えられる
-  オプションを追加（デフォルトは 'laplace'）。
-"""
+PSH, PPC, PNC and SFvCSP are converted to continuous scores and combined.
+Total CDR length is reported but excluded from the reward."""
 
 from __future__ import annotations
 
@@ -49,14 +26,13 @@ if TYPE_CHECKING:
         from Bio.PDB.Residue import Residue
         from Bio.PDB.Atom import Atom
         from Bio.PDB.Model import Model as BioModel
-    except ImportError:  # 開発時の型チェック用
+    except ImportError:
         AB2Model = object  # type: ignore
-        Residue = object   # type: ignore
-        Atom = object      # type: ignore
+        Residue = object  # type: ignore
+        Atom = object  # type: ignore
         BioModel = object  # type: ignore
 
 
-# Kyte & Doolittle hydropathy scale
 _KD_SCALE: Dict[str, float] = {
     "I": 4.5,
     "V": 4.2,
@@ -80,7 +56,7 @@ _KD_SCALE: Dict[str, float] = {
     "R": -4.5,
 }
 
-# Max ASA (Gly-X-Gly extended) 用の近似表
+
 _MAX_ASA: Dict[str, float] = {
     "A": 129.0,
     "R": 274.0,
@@ -104,52 +80,40 @@ _MAX_ASA: Dict[str, float] = {
     "V": 174.0,
 }
 
-# バックボーン原子
+
 _BACKBONE_ATOMS = {"N", "CA", "C", "O", "OXT"}
 
 
 @dataclass
 class _ResidueData:
-    """1 残基ぶんの構造 & 物性情報（内部用）。"""
+    """Structural and physicochemical properties of one residue."""
 
     chain_id: str
     resseq: int
     icode: str
     aa: str
 
-    exposed: bool          # surface-exposed (side chain ASArel >= 0.075)
+    exposed: bool
     in_cdr: bool
-    in_anchor: bool        # CDR アンカー残基 (26,39,55,66,104,118)
+    in_anchor: bool
 
     residue: "Residue"
-    coords: np.ndarray     # (N_atom, 3) heavy-atom coordinates
+    coords: np.ndarray
 
     side_chain_asa: float
     rel_side_chain_asa: float
-    hydro_norm: float      # 正規化済み疎水性 (1-2)
-    charge: float          # 塩橋補正前後の電荷
+    hydro_norm: float
+    charge: float
 
     in_salt_bridge: bool = False
 
 
 class TapReward01:
-    """
-    TAP 論文に基づく developability スコア計算ヘルパー。
+    """Calculate TAP-inspired scores without initializing ABodyBuilder2."""
 
-    使い方:
-        tap = TapReward01()
-        model = humanness._get_or_create_ab2_model(node)
-        score = tap.score_01(node, model)  # 0-1
-
-    AB2 の初期化や predict() は一切行わず、渡された AB2 モデルから
-    一時 PDB を作成し Biopython でパースして解析する。
-    """
-
-    # --- Table 2 (242 CST) の閾値（スケーリングの目安としてのみ使用） ----
     _L_MIN: float = 54.0
     _L_MAX: float = 60.0
 
-    # PSH (CDR vicinity, Kyte & Doolittle)
     _PSH_LOW_AMBER_MIN: float = 83.84
     _PSH_LOW_AMBER_MAX: float = 100.71
     _PSH_HIGH_AMBER_MIN: float = 156.20
@@ -157,38 +121,28 @@ class TapReward01:
     _PSH_RED_LOW_MAX: float = 83.84
     _PSH_RED_HIGH_MIN: float = 173.85
 
-    # PPC (CDR vicinity)
     _PPC_AMBER_MIN: float = 1.25
     _PPC_RED_MIN: float = 3.16
 
-    # PNC (CDR vicinity)
     _PNC_AMBER_MIN: float = 1.84
     _PNC_RED_MIN: float = 3.50
 
-    # SFvCSP
     _SFVCSP_AMBER_MIN: float = -20.40
     _SFVCSP_AMBER_MAX: float = -6.30
     _SFVCSP_RED_MAX: float = -20.40
 
     def __init__(
         self,
-        # 幾何・物性パラメータ
         surface_rel_cutoff: float = 0.075,
         cdr_vicinity_radius: float = 4.0,
         patch_max_dist: float = 7.5,
         salt_bridge_max_dist: float = 3.2,
-        # PSH 連続スコア形状
-        #   - "gauss": 従来 (exp(-0.5*z^2))
-        #   - "laplace": tail が重い (exp(-|z|)) -> 遠い領域で飽和しにくく差が出やすい
         psh_shape: str = "laplace",
-        # 「red 閾値位置」での PSH スコア（小さいほど急峻、大きいほど緩やか）
         psh_target_red: float = 0.1,
-        # flag 値（flags フィールド用。score_01 では使わない）
         flag_green: float = 1.0,
         flag_amber: float = 0.5,
         flag_red: float = 0.0,
     ) -> None:
-        # 疎水性スケールを 1-2 に線形正規化
         kd_vals = list(_KD_SCALE.values())
         kd_min, kd_max = min(kd_vals), max(kd_vals)
         span = kd_max - kd_min if kd_max > kd_min else 1.0
@@ -198,7 +152,6 @@ class TapReward01:
         self._hydro_default = 1.5
         self._hydro_gly = self._hydro_norm.get("G", 1.5)
 
-        # Shrake–Rupley で SASA を計算
         self._sr = ShrakeRupley()
         self._asa_atom_key: Optional[str] = None
 
@@ -214,30 +167,17 @@ class TapReward01:
         self._flag_amber = float(flag_amber)
         self._flag_red = float(flag_red)
 
-    # =====================================================
-    # 公開 API
-    # =====================================================
-
     def score_01(self, node, ab2_model: "AB2Model | None") -> float:
-        """
-        TAP に基づく developability スコア (0-1) を返す。
-
-        ・ab2_model が None の場合は 0.0
-        ・PSH / PPC / PNC / SFvCSP の 4 指標を連続的に 0-1 へ変換し、
-          その幾何平均を返す
-        ・total CDR length はスコアには使わず、メトリクスとしてのみ計算
-        """
+        """Return the geometric mean of PSH, PPC, PNC and SFvCSP scores."""
         if ab2_model is None:
             return 0.0
 
-        # node ごとに TAP 計算結果をキャッシュ
         if hasattr(node, "_tap_metrics_cache"):
             metrics = node._tap_metrics_cache  # type: ignore[assignment]
         else:
             metrics = self._compute_metrics(ab2_model)
             node._tap_metrics_cache = metrics  # type: ignore[assignment]
 
-        # --- デバッグ出力 ---
         try:
             print(
                 getattr(node, "name", "<noname>"),
@@ -248,7 +188,6 @@ class TapReward01:
             )
         except Exception:
             pass
-        # --------------------
 
         psh = float(metrics["psh_cdr_vicinity"])
         ppc = float(metrics["ppc_cdr_vicinity"])
@@ -272,10 +211,6 @@ class TapReward01:
         score = prod ** (1.0 / len(subs))
         return float(self._clamp01(score))
 
-    # =====================================================
-    # 内部: TAP メトリクス計算
-    # =====================================================
-
     def _compute_metrics(self, ab2_model: "AB2Model") -> Dict[str, object]:
         biopy_model = self._ab2_to_biopy_model(ab2_model)
         if biopy_model is None:
@@ -291,7 +226,7 @@ class TapReward01:
 
         total_cdr_len = float(sum(1 for r in residues if r.in_cdr))
 
-        patch_cutoff_sq = self.patch_max_dist ** 2
+        patch_cutoff_sq = self.patch_max_dist**2
         psh = self._pairwise_patch_score(
             residues,
             cdr_vic_idxs,
@@ -350,10 +285,6 @@ class TapReward01:
             },
         }
 
-    # =====================================================
-    # AB2 → Biopython Model 変換
-    # =====================================================
-
     def _ab2_to_biopy_model(self, ab2_model: "AB2Model") -> Optional["BioModel"]:
         tmp_path: Optional[str] = None
         try:
@@ -377,10 +308,6 @@ class TapReward01:
                     os.unlink(tmp_path)
                 except Exception:
                     pass
-
-    # =====================================================
-    # Residue table & SASA
-    # =====================================================
 
     def _detect_asa_atom_key(self, model: "BioModel") -> Optional[str]:
         for atom in model.get_atoms():
@@ -497,10 +424,6 @@ class TapReward01:
     def _is_anchor_imgt(resseq: int, icode: str) -> bool:
         return resseq in (26, 39, 55, 66, 104, 118)
 
-    # =====================================================
-    # 塩橋検出
-    # =====================================================
-
     def _detect_and_mark_salt_bridges(self, residues: List[_ResidueData]) -> None:
         pos_candidates: List[Tuple[int, List["Atom"]]] = []
         neg_candidates: List[Tuple[int, List["Atom"]]] = []
@@ -531,7 +454,7 @@ class TapReward01:
                 if atoms:
                     neg_candidates.append((idx, atoms))
 
-        cutoff_sq = self.salt_bridge_max_dist ** 2
+        cutoff_sq = self.salt_bridge_max_dist**2
 
         for pi, pos_atoms in pos_candidates:
             for ni, neg_atoms in neg_candidates:
@@ -554,10 +477,6 @@ class TapReward01:
                 r.charge = 0.0
                 r.hydro_norm = self._hydro_gly
 
-    # =====================================================
-    # CDR vicinity
-    # =====================================================
-
     def _cdr_vicinity_indices(self, residues: List[_ResidueData]) -> List[int]:
         seeds = [i for i, r in enumerate(residues) if r.exposed and (r.in_cdr or r.in_anchor)]
         if not seeds:
@@ -565,7 +484,7 @@ class TapReward01:
 
         cdr_vic: set[int] = set(seeds)
         exposed_idxs = [i for i, r in enumerate(residues) if r.exposed]
-        cutoff_sq = self.cdr_vicinity_radius ** 2
+        cutoff_sq = self.cdr_vicinity_radius**2
 
         for i in exposed_idxs:
             if i in cdr_vic:
@@ -594,10 +513,6 @@ class TapReward01:
                 cdr_vic.add(i)
 
         return sorted(cdr_vic)
-
-    # =====================================================
-    # Patch スコア
-    # =====================================================
 
     @staticmethod
     def _pairwise_patch_score(
@@ -638,10 +553,6 @@ class TapReward01:
 
         return total
 
-    # =====================================================
-    # flag 判定
-    # =====================================================
-
     def _flag_total_cdr_length(self, L: float) -> str:
         if L <= 0.0:
             return "red"
@@ -681,23 +592,14 @@ class TapReward01:
             return "amber"
         return "green"
 
-    # =====================================================
-    # 連続スコア
-    # =====================================================
-
     @staticmethod
     def _clamp01(x: float) -> float:
         return max(0.0, min(1.0, float(x)))
 
     def _psh_score(self, psh: float) -> float:
-        """
-        PSH 連続スコア。
+        """Map PSH deviation to a Gaussian or Laplace score.
 
-        - gauss:   exp(-0.5*(d/width)^2)
-        - laplace: exp(-(d/scale))
-
-        `psh_target_red` は「red 閾値位置 (d=d_red) でのスコア」を指定する。
-        """
+        psh_target_red sets the score at the red threshold."""
         psh = max(psh, 0.0)
 
         center = 0.5 * (self._PSH_LOW_AMBER_MAX + self._PSH_HIGH_AMBER_MIN)
@@ -718,7 +620,6 @@ class TapReward01:
             z = dist / width
             return math.exp(-0.5 * z * z)
 
-        # default: laplace
         denom = math.log(1.0 / target_red)
         if denom <= 0.0:
             return 1.0
@@ -763,10 +664,6 @@ class TapReward01:
 
         t = x / scale
         return 1.0 / (1.0 + t * t)
-
-    # =====================================================
-    # 電荷
-    # =====================================================
 
     @staticmethod
     def _base_charge(aa: str) -> float:

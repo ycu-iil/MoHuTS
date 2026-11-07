@@ -1,4 +1,3 @@
-# node/antibody_node.py
 from __future__ import annotations
 
 import os
@@ -33,12 +32,7 @@ def _read_fasta_records(path_or_text: str | os.PathLike) -> list[str]:
 
 
 class AntibodyNode(Node):
-    """Node with heavy/light antibody chains.
-
-    key(): ``VH|VL``.
-    ``node_from_key`` also accepts a FASTA file path containing two records
-    (VH then VL), so YAML can specify ``root: sandbox/start_parental_xxx.fa``.
-    """
+    """VH/VL node accepting a ``VH|VL`` key or FASTA records ordered VH then VL."""
 
     def __init__(
         self,
@@ -67,13 +61,13 @@ class AntibodyNode(Node):
         # Empty root, for YAML compatibility.
         if key is None or str(key) == "":
             vh, vl = "", ""
-        # Preferred local usage: root: sandbox/start_parental_pertuzumab.fa
         elif isinstance(key, os.PathLike) or os.path.exists(str(key)):
             records = _read_fasta_records(key)
             if len(records) < 2:
-                raise ValueError(f"Antibody FASTA root must contain at least 2 records (VH, VL): {key}")
+                raise ValueError(
+                    f"Antibody FASTA root must contain at least 2 records (VH, VL): {key}"
+                )
             vh, vl = records[0], records[1]
-        # Also allow inline FASTA text in YAML if desired.
         elif str(key).lstrip().startswith(">"):
             records = _read_fasta_records(str(key))
             if len(records) < 2:
@@ -82,7 +76,9 @@ class AntibodyNode(Node):
         else:
             text = str(key).strip()
             if "|" not in text:
-                raise ValueError("AntibodyNode key must be 'VH|VL' or a FASTA path/text containing VH and VL.")
+                raise ValueError(
+                    "AntibodyNode key must be 'VH|VL' or a FASTA path/text containing VH and VL."
+                )
             vh, vl = text.split("|", 1)
         return cls(vh, vl, parent=parent, last_action=last_action, last_prob=last_prob)
 
@@ -93,8 +89,7 @@ class AntibodyNode(Node):
         return False
 
     def discard_unneeded_states(self) -> None:
-        # ChemTSv3 MCTS defaults to discarding custom state variables after expansion.
-        # Heavy/light sequences are the state itself, so keep them.
+        # Keep the chain sequences when ChemTSv3 discards cached expansion state.
         self.clear_cache()
 
     def pack(self) -> dict[str, str]:

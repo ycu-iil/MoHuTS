@@ -1,9 +1,4 @@
-"""
-tm_reward.py
-------------
-(1) ThermoStabilityReward
-(2) TmReward0to1
-"""
+"""AbLang2/LightGBM Tm prediction and calibrated 0-1 reward wrappers."""
 
 from __future__ import annotations
 from typing import List, Callable
@@ -22,13 +17,12 @@ def _get_ablang2_embedding(heavy_seq: str, light_seq: str):
     return get_ablang2_embedding(heavy_seq, light_seq)
 
 
-# ---------------------------------------------------------------------------
-# (1) 既存クラス：ThermoStabilityReward
-# ---------------------------------------------------------------------------
 class ThermoStabilityReward:
-    def __init__(self,
-                 model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl",
-                 temp_scaling: tuple[float, float] = (70.0, 5.0)):
+    def __init__(
+        self,
+        model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl",
+        temp_scaling: tuple[float, float] = (70.0, 5.0),
+    ):
         if not os.path.isfile(model_path):
             raise FileNotFoundError(f"model_path not found: {model_path}")
         self.model = joblib.load(model_path)
@@ -37,7 +31,7 @@ class ThermoStabilityReward:
 
     def __call__(self, node) -> float:
         emb = _get_ablang2_embedding(node.heavy_seq, node.light_seq).reshape(1, -1)
-        tm  = float(self.model.predict(emb)[0])
+        tm = float(self.model.predict(emb)[0])
         if not hasattr(node, "extra_info"):
             node.extra_info = {}
         node.extra_info["predicted_tm"] = tm
@@ -50,9 +44,6 @@ class ThermoStabilityReward:
         return vals[0]
 
 
-# ---------------------------------------------------------------------------
-# (2) 新クラス：0‑1 正規化済み Tm スコア
-# ---------------------------------------------------------------------------
 class TmReward0to1(ThermoStabilityReward):
     _STAT_PATH = pathlib.Path(__file__).with_name("tm_mu_sigma.json")
     try:
@@ -61,22 +52,22 @@ class TmReward0to1(ThermoStabilityReward):
         _mu = float(_stats["mu"])
         _sig = max(float(_stats["sigma"]), 1e-6)
     except FileNotFoundError:
-        # Fallback calibration; place reward/tm_mu_sigma.json to override.
         _mu = 70.0
         _sig = 5.0
 
-    def __init__(self,
-                 model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl"):
+    def __init__(
+        self, model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl"
+    ):
         super().__init__(model_path=model_path, temp_scaling=(self._mu, self._sig))
 
     def __call__(self, node) -> float:
         emb = _get_ablang2_embedding(node.heavy_seq, node.light_seq).reshape(1, -1)
-        tm  = float(self.model.predict(emb)[0])
+        tm = float(self.model.predict(emb)[0])
         if not hasattr(node, "extra_info"):
             node.extra_info = {}
         node.extra_info["predicted_tm"] = tm
         z = (tm - self._mu) / self._sig
-        return 1.0 / (1.0 + math.exp(-z))          # sigmoid 0‑1
+        return 1.0 / (1.0 + math.exp(-z))
 
     def objective_functions(self) -> List[Callable[[object], float]]:
         return [self.__call__]

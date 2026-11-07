@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Optional, Dict, Tuple, Any, List
 
-# 固定バックボーンでテンプレ複合体PDBを編集するため
+
 from Bio.PDB import PDBParser, PDBIO  # type: ignore
 
 
@@ -36,7 +36,6 @@ def _sha1_key(vh: str, vl: str) -> str:
 
 
 def _find_rosetta_db(relax_path: str) -> str:
-    # bashでやっていたのと同じロジック
     p = pathlib.Path(relax_path).resolve()
     cand1 = (p.parent / ".." / "database").resolve()
     if (cand1 / "scoring/weights/ref2015.wts").is_file():
@@ -48,9 +47,7 @@ def _find_rosetta_db(relax_path: str) -> str:
 
 
 def _parse_ia_scorefile(path: str) -> Tuple[float, float, float, float]:
-    """
-    InterfaceAnalyzer の score_only 出力 (ia.sc) から dG_separated 等を読む。
-    """
+    """Read the last valid InterfaceAnalyzer result from a score file."""
     header: Optional[Dict[str, int]] = None
     last_vals: Optional[Dict[str, float]] = None
 
@@ -59,11 +56,11 @@ def _parse_ia_scorefile(path: str) -> Tuple[float, float, float, float]:
             if not line.startswith("SCORE:"):
                 continue
             parts = line.split()
-            # ヘッダ行: SCORE: <col1> <col2> ...
+
             if header is None and "dG_separated" in parts:
                 header = {name: i for i, name in enumerate(parts)}
                 continue
-            # データ行
+
             if header is not None and len(parts) >= len(header):
 
                 def get(name: str) -> float:
@@ -91,34 +88,61 @@ def _parse_ia_scorefile(path: str) -> Tuple[float, float, float, float]:
     )
 
 
-# 1-letter <-> 3-letter
 _AA1_TO_AA3: Dict[str, str] = {
-    "A": "ALA", "C": "CYS", "D": "ASP", "E": "GLU", "F": "PHE",
-    "G": "GLY", "H": "HIS", "I": "ILE", "K": "LYS", "L": "LEU",
-    "M": "MET", "N": "ASN", "P": "PRO", "Q": "GLN", "R": "ARG",
-    "S": "SER", "T": "THR", "V": "VAL", "W": "TRP", "Y": "TYR",
+    "A": "ALA",
+    "C": "CYS",
+    "D": "ASP",
+    "E": "GLU",
+    "F": "PHE",
+    "G": "GLY",
+    "H": "HIS",
+    "I": "ILE",
+    "K": "LYS",
+    "L": "LEU",
+    "M": "MET",
+    "N": "ASN",
+    "P": "PRO",
+    "Q": "GLN",
+    "R": "ARG",
+    "S": "SER",
+    "T": "THR",
+    "V": "VAL",
+    "W": "TRP",
+    "Y": "TYR",
 }
 _AA3_TO_AA1: Dict[str, str] = {
-    "ALA": "A", "CYS": "C", "ASP": "D", "GLU": "E", "PHE": "F",
-    "GLY": "G", "HIS": "H", "ILE": "I", "LYS": "K", "LEU": "L",
-    "MET": "M", "ASN": "N", "PRO": "P", "GLN": "Q", "ARG": "R",
-    "SER": "S", "THR": "T", "VAL": "V", "TRP": "W", "TYR": "Y",
+    "ALA": "A",
+    "CYS": "C",
+    "ASP": "D",
+    "GLU": "E",
+    "PHE": "F",
+    "GLY": "G",
+    "HIS": "H",
+    "ILE": "I",
+    "LYS": "K",
+    "LEU": "L",
+    "MET": "M",
+    "ASN": "N",
+    "PRO": "P",
+    "GLN": "Q",
+    "ARG": "R",
+    "SER": "S",
+    "THR": "T",
+    "VAL": "V",
+    "TRP": "W",
+    "TYR": "Y",
 }
 
 
 def _parse_ssbond_line(line: str) -> Optional[Tuple[str, int, str, str, int, str]]:
-    """
-    PDB SSBOND の固定幅を前提に雑にパースする（最低限）。
-    返り値: (chain1, resseq1, icode1, chain2, resseq2, icode2)
-    """
+    """Parse the chain, residue number and insertion code for each SSBOND endpoint."""
     if not line.startswith("SSBOND"):
         return None
     try:
-        # PDB spec: chain1 col16, resseq1 col18-21, icode1 col22
         chain1 = (line[15] or " ").strip() or line[15]
         resseq1 = int(line[17:21])
         icode1 = line[21] if len(line) > 21 else " "
-        # chain2 col30, resseq2 col32-35, icode2 col36
+
         chain2 = (line[29] or " ").strip() or line[29]
         resseq2 = int(line[31:35])
         icode2 = line[35] if len(line) > 35 else " "
@@ -128,18 +152,9 @@ def _parse_ssbond_line(line: str) -> Optional[Tuple[str, int, str, str, int, str
 
 
 class RosettaInterfaceReward01:
-    """
-    (既存) 配列 -> (AB2で抗体PDB) -> (PyMOLで複合体PDB) -> (relax + InterfaceAnalyzer) -> dG
+    """Score antibody interfaces with Rosetta relax and InterfaceAnalyzer.
 
-    ★追加(最小): fixed_backbone=True のときは
-      配列 -> (テンプレ複合体PDB上で抗体鎖のみ固定バックボーン変異) -> (relax + IA) -> dG
-
-    ★今回の最小修正:
-      - fixed_backbone=True のとき PyMOL を必須にしない
-      - fixedbb_*_chains (複数チェーン) を追加（ABHL_CG のようなテンプレ用）
-      - PDBIO 保存で SSBOND 等のヘッダが落ちるので、テンプレヘッダを保持して出力
-        (変異でCysでなくなったS-Sは落とす)
-    """
+    Fixed-backbone mode mutates the template directly and does not require PyMOL."""
 
     def __init__(
         self,
@@ -156,14 +171,11 @@ class RosettaInterfaceReward01:
         force: bool = False,
         cache_tsv: Optional[str] = None,
         on_fail: str = "neutral",
-
-        # fixed-backbone
         fixed_backbone: bool = False,
         fixedbb_heavy_chain: str = "A",
         fixedbb_light_chain: str = "B",
         fixedbb_heavy_chains: Optional[List[str]] = None,
         fixedbb_light_chains: Optional[List[str]] = None,
-
         relax_default_repeats: Optional[int] = None,
     ) -> None:
         self.template_pdb = str(template_pdb)
@@ -178,13 +190,11 @@ class RosettaInterfaceReward01:
 
         self.fixed_backbone = bool(fixed_backbone)
 
-        # 複数チェーン指定がなければ従来の単一指定を使う（後方互換）
         if fixedbb_heavy_chains is None:
             fixedbb_heavy_chains = [fixedbb_heavy_chain]
         if fixedbb_light_chains is None:
             fixedbb_light_chains = [fixedbb_light_chain]
 
-        # normalize
         self.fixedbb_heavy_chains = [str(c).strip() for c in fixedbb_heavy_chains if str(c).strip()]
         self.fixedbb_light_chains = [str(c).strip() for c in fixedbb_light_chains if str(c).strip()]
 
@@ -197,7 +207,6 @@ class RosettaInterfaceReward01:
         if not shutil.which(self.ia_path) and not pathlib.Path(self.ia_path).exists():
             raise FileNotFoundError(f"InterfaceAnalyzer not found: {self.ia_path}")
 
-        # ★最小修正: fixed_backbone=True のときは PyMOL を要求しない
         if not self.fixed_backbone:
             if not shutil.which(self.pymol_path) and not pathlib.Path(self.pymol_path).exists():
                 raise FileNotFoundError(f"pymol not found: {self.pymol_path}")
@@ -213,7 +222,9 @@ class RosettaInterfaceReward01:
         self._cache_lock = threading.Lock()
         self._key_locks: Dict[str, threading.Lock] = {}
 
-        self.relax_default_repeats = int(relax_default_repeats) if relax_default_repeats is not None else None
+        self.relax_default_repeats = (
+            int(relax_default_repeats) if relax_default_repeats is not None else None
+        )
 
         self._load_cache()
 
@@ -239,10 +250,9 @@ class RosettaInterfaceReward01:
         items: List[Tuple[str, str, Any]],
         max_workers: Optional[int] = None,
     ) -> None:
-        """
-        (vh, vl, ab2_model) を複数まとめて Rosetta 計算し、cache を埋める。
-        fixed_backbone=True の場合でも呼べるが、ab2_model は無視される（API互換維持のため）。
-        """
+        """Populate the score cache for (VH, VL, model) tuples.
+
+        Fixed-backbone mode ignores the supplied ABodyBuilder2 models."""
         if not items:
             return
 
@@ -323,18 +333,10 @@ class RosettaInterfaceReward01:
         eps = 1e-6
         return max(eps, min(1.0 - eps, float(s)))
 
-    # ===== fixed-backbone: テンプレ複合体PDB上で抗体鎖のみ固定バックボーン変異 =====
     def _write_fixedbb_complex(self, out_pdb: pathlib.Path, vh: str, vl: str) -> None:
-        """
-        template_pdb を「複合体テンプレ」として読み、
-        heavy/light 指定チェーンの先頭から len(vh)/len(vl) だけを目標配列に合わせる。
-        変異した残基は側鎖原子を落とし（N,CA,C,Oのみ残す）→ Rosetta が再構築する前提。
+        """Mutate template antibody chains, leaving side-chain rebuilding to Rosetta.
 
-        ★最小追加:
-          - fixedbb_heavy_chains / fixedbb_light_chains を順に処理（ABHL_CG 対応）
-          - PDBIO がヘッダ(SSBONDなど)を落とすので、テンプレのヘッダを保持して合成する
-            ただし変異でCYSでなくなったSSBONDは落とす
-        """
+        Preserve template headers and remove SSBOND records for mutated cysteines."""
         parser = PDBParser(QUIET=True)
         st = parser.get_structure("tmpl", self.template_pdb)
         model = next(st.get_models())
@@ -347,7 +349,9 @@ class RosettaInterfaceReward01:
             chain = model[chain_id]
             residues = [r for r in chain.get_residues() if (r.id[0] == " ")]
             if len(residues) < len(target):
-                raise ValueError(f"Chain {chain_id}: residues({len(residues)}) < target_len({len(target)})")
+                raise ValueError(
+                    f"Chain {chain_id}: residues({len(residues)}) < target_len({len(target)})"
+                )
 
             nmut = 0
             for i, aa1 in enumerate(target):
@@ -372,13 +376,11 @@ class RosettaInterfaceReward01:
                 nmut += 1
             return nmut
 
-        # ★複数チェーン対応（A/H と B/L を同時に置換できる）
         for cid in self.fixedbb_heavy_chains:
             _mutate_chain(cid, vh)
         for cid in self.fixedbb_light_chains:
             _mutate_chain(cid, vl)
 
-        # ---- テンプレヘッダ(SSBOND等)を保持しつつ、PDBIOのATOM以降と結合 ----
         template_lines = pathlib.Path(self.template_pdb).read_text().splitlines(True)
 
         def _get_resname(chain_id: str, resseq: int, icode: str) -> Optional[str]:
@@ -402,7 +404,6 @@ class RosettaInterfaceReward01:
             if line.startswith("SSBOND"):
                 parsed = _parse_ssbond_line(line)
                 if not parsed:
-                    # パース失敗は保守的に残す
                     header_lines.append(line)
                     continue
                 c1, r1, i1, c2, r2, i2 = parsed
@@ -410,16 +411,17 @@ class RosettaInterfaceReward01:
                 rn2 = _get_resname(c2, r2, i2)
                 if rn1 == "CYS" and rn2 == "CYS":
                     header_lines.append(line)
-                # else: 変異でCYSでなくなったS-Sは落とす
+
                 continue
 
             header_lines.append(line)
 
-        # PDBIOで構造保存（ATOM部分を得る）
         io = PDBIO()
         io.set_structure(st)
 
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdb", prefix="fixedbb_", dir=str(out_pdb.parent))
+        tmp = tempfile.NamedTemporaryFile(
+            delete=False, suffix=".pdb", prefix="fixedbb_", dir=str(out_pdb.parent)
+        )
         tmp_path = tmp.name
         tmp.close()
         try:
@@ -431,19 +433,17 @@ class RosettaInterfaceReward01:
             except Exception:
                 pass
 
-        # PDBIO側の先頭ヘッダ（もしあれば）を捨ててATOM/HETATM以降だけ使う
         i0 = 0
-        while i0 < len(saved_lines) and not (saved_lines[i0].startswith("ATOM") or saved_lines[i0].startswith("HETATM")):
+        while i0 < len(saved_lines) and not (
+            saved_lines[i0].startswith("ATOM") or saved_lines[i0].startswith("HETATM")
+        ):
             i0 += 1
         body_lines = saved_lines[i0:]
 
         out_pdb.write_text("".join(header_lines) + "".join(body_lines))
 
     def score01_from_ab2_model(self, vh: str, vl: str, ab2_model) -> float:
-        """
-        - fixed_backbone=False: ab2_model.save() → PyMOL → complex
-        - fixed_backbone=True : template複合体PDBを固定バックボーン変異して complex を作る（ab2_model は無視）
-        """
+        """Score a complex built from an ABodyBuilder2 model or fixed-backbone template."""
         key = _sha1_key(vh, vl)
 
         lk = self._get_key_lock(key)
@@ -471,12 +471,10 @@ class RosettaInterfaceReward01:
                 variants_dir.mkdir(exist_ok=True)
                 complexes_dir.mkdir(exist_ok=True)
 
-                # (A) 固定バックボーンモード
                 if self.fixed_backbone:
                     complex_pdb = complexes_dir / f"complex_variant_{key}.pdb"
                     self._write_fixedbb_complex(complex_pdb, vh, vl)
 
-                # (B) 従来の AB2→PyMOL モード
                 else:
                     variant_pdb = variants_dir / f"variant_{key}.pdb"
                     if ab2_model is None:
@@ -501,7 +499,12 @@ class RosettaInterfaceReward01:
                             f.write(f"### arg2={arg2}\n")
                             f.write(f"### arg3={arg3}\n")
                             f.write(f"### script={self.make_complex_script}\n")
-                            subprocess.run([self.pymol_path, "-cq", str(wrapper)], check=True, stdout=f, stderr=f)
+                            subprocess.run(
+                                [self.pymol_path, "-cq", str(wrapper)],
+                                check=True,
+                                stdout=f,
+                                stderr=f,
+                            )
 
                     _run_wrapper(str(variants_dir), str(complexes_dir), "v_then_c")
                     cands = sorted(complexes_dir.glob("complex_*.pdb"))
@@ -516,7 +519,6 @@ class RosettaInterfaceReward01:
                         else:
                             raise FileNotFoundError(f"complex pdb not found in {complexes_dir}")
 
-                # 3) relax
                 t0 = int(time.time())
                 relax_log = out_dir / "relax.log"
                 relax_out_dir = out_dir / "relax_out"
@@ -524,13 +526,18 @@ class RosettaInterfaceReward01:
 
                 relax_cmd = [
                     self.relax_path,
-                    "-database", self.db_path,
-                    "-s", str(complex_pdb),
-                    "-nstruct", "1",
+                    "-database",
+                    self.db_path,
+                    "-s",
+                    str(complex_pdb),
+                    "-nstruct",
+                    "1",
                     "-use_input_sc",
                     "-relax:constrain_relax_to_start_coords",
-                    "-out:pdb", "1",
-                    "-out:path:all", str(relax_out_dir),
+                    "-out:pdb",
+                    "1",
+                    "-out:path:all",
+                    str(relax_out_dir),
                     "-overwrite",
                 ]
 
@@ -555,22 +562,30 @@ class RosettaInterfaceReward01:
                     else:
                         raise FileNotFoundError(f"relaxed pdb not found in {relax_out_dir}")
 
-                # 4) InterfaceAnalyzer
                 t2 = int(time.time())
                 ia_log = out_dir / "ia.log"
                 ia_sc = out_dir / "ia.sc"
 
                 ia_cmd = [
                     self.ia_path,
-                    "-database", self.db_path,
-                    "-in:file:s", str(rlx),
-                    "-interface", self.interface,
-                    "-pack_input", "1",
-                    "-pack_separated", "1",
-                    "-score:weights", "ref2015",
-                    "-add_regular_scores_to_scorefile", "1",
-                    "-ignore_zero_occupancy", "false",
-                    "-out:file:score_only", str(ia_sc),
+                    "-database",
+                    self.db_path,
+                    "-in:file:s",
+                    str(rlx),
+                    "-interface",
+                    self.interface,
+                    "-pack_input",
+                    "1",
+                    "-pack_separated",
+                    "1",
+                    "-score:weights",
+                    "ref2015",
+                    "-add_regular_scores_to_scorefile",
+                    "1",
+                    "-ignore_zero_occupancy",
+                    "false",
+                    "-out:file:score_only",
+                    str(ia_sc),
                     "-overwrite",
                 ]
                 if self.total_threads > 1:
