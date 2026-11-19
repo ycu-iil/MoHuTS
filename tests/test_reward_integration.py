@@ -70,6 +70,36 @@ class RewardIntegrationTest(unittest.TestCase):
         )
         self.assertAlmostEqual(result, 0.8 ** 0.4 * 0.7 ** 0.2 * 0.9 ** 0.1 * 0.6 ** 0.3)
 
+    def test_saved_csv_column_order_and_single_weight_replay(self):
+        # Archived CSVs include six optional scores even in four-objective runs.
+        columns = [
+            ("w_sapiens", "_sapiens_01"),
+            ("w_oasis", "_oasis_01"),
+            ("w_humatch", "_humatch_hl_01"),
+            ("w_tm", "_tm_01"),
+            ("w_cdr_rmsd", "_cdr_rmsd_01"),
+            ("w_tap", "_tap_01"),
+            ("w_lap", "_lap_01"),
+            ("w_mhc", "_mhc_01"),
+            ("w_rosetta", "_rosetta_01"),
+            ("w_aggrescan", "_aggrescan_na4vss_pair_01"),
+        ]
+        reward = HumannessRewardOfficialOASis01(
+            oasis_db=str(self.db), ab2_enable=False, **self.oasis_only
+        )
+        names = [name for _, name in columns]
+        self.assertEqual(reward.objective_names(), names[:-1])
+        values = [(index + 1) / 16 for index in range(len(columns))]
+        for index, (active_weight, _) in enumerate(columns):
+            with self.subTest(weight=active_weight):
+                for weight, _ in columns:
+                    setattr(reward, weight, float(weight == active_weight))
+                self.assertEqual(reward.reward_from_objective_values(values), values[index])
+
+        self.assertEqual(reward.objective_names(), names)
+        self.assertEqual(reward.reward_from_objective_values(values[:-1]), 0.0)
+        self.assertEqual(reward.reward_from_objective_values(values + [0.99]), values[-1])
+
     def test_requested_cdr_requires_initialized_reference(self):
         weights = dict(self.oasis_only, w_oasis=0.9, w_cdr_rmsd=0.1)
         with self.assertRaisesRegex(RuntimeError, "ABodyBuilder2/CDR-RMSD"):

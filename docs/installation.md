@@ -3,9 +3,9 @@
 Use this guide for the
 [multi-objective example](../config/humanize_pertuzumab_ab2_cdr_5gen.yaml).
 It expands the setup instructions in the [README](../README.md#how-to-set-up).
-The full installation and model-inference workflow remains to be validated
-from a clean environment; versions below follow the recorded environment
-and upstream installation requirements.
+The November 7 validation used a fresh Linux CPU environment and the real
+four-objective pipeline. The tested scope and later regression checks are
+recorded in the [validation notes](../STATUS_FOR_REVIEW.md).
 
 ## 1. Create a separate environment
 

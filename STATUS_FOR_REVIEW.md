@@ -1,127 +1,90 @@
-# Review status — 2026-09-13
+# Validation and study scope
 
-## User guide and installation update
+## Relationship to the study
 
-The top-level README now documents setup and a four-objective Pertuzumab
-Quick start, user-supplied VH/VL inputs, settings and outputs. The Sapiens-only
-installation check and troubleshooting details are in `docs/development.md`.
-The README follows the PROTAC-TS user-guide structure; validation history is kept
-in this status document.
-The full native dependency and external-resource instructions are in
-`docs/installation.md`. `requirements.txt` provides core dependencies;
-`requirements-full.txt` adds Tm and structure-prediction packages. The original
-environment snapshot is retained for provenance. This documentation update
-does not change the search code, reward functions or example YAML settings.
+The main Pertuzumab YAML illustrates the four-component reward described in
+Methods §2.5. It uses the study's OASis threshold, score transformations,
+weights, Sapiens proposal limit and modified UCT parameters. The paper reports
+five independent searches of 3,000 distinct VH/VL pairs per antibody case. This
+repository contains a short example using ChemTSv3 1.0.0.
 
-Validation was performed in a fresh virtual environment on macOS arm64 with
-Python 3.12.4, PyTorch 2.5.1 and the packages in `requirements.txt`:
+| Setting | Archived study runs | Four-objective example |
+| --- | --- | --- |
+| Input and budget | Five antibody cases, five seeds per case, 3,000 distinct pairs per search | One Pertuzumab input, five distinct pairs, seed unset |
+| Proposal numbering | AbNumber with the ANARCI backend described in Methods §2.2 | AbNumber with ANARCII enabled |
+| Same VH/VL pair reached by another path | Keep the new path and backpropagate its cached reward | `avoid_duplicates: true` prunes the repeated key at expansion |
+| Ties between visited children | Sample from exact maxima | ChemTSv3 treats scores within its tie tolerance of `1e-12` as tied |
 
-- Dependency installation succeeded and `python -m pip check` found no conflicts.
-- `python -m tests.check_official_oasis` passed.
-- `python -m unittest tests.test_reward_integration -v` passed all four tests.
-- An additional synthetic pipeline check loaded the real ChemTSv3 1.0.0 MCTS
-  and the official OASis reward with the fixture DB. Only mutation proposals
-  were replaced in memory with fixed synthetic children. Calling
-  `generate(max_generations=2)`, `plot(save_only=True)` and `analyze()` exited
-  successfully. After process exit, its CSV was 352 bytes with two data rows;
-  configuration, log and plot files were also present.
+The two duplicate policies can assign different visit counts to a branch even
+when both searches evaluate the same set of unique sequences. Changing only
+`max_generations` and `seed` is insufficient to replay a published trajectory.
 
-The synthetic output check used OASis alone and did not perform model inference.
-The Sapiens-only example was then tested separately with real Sapiens and
-ANARCII inference, changing only its output directory to a temporary path:
+A successful Kabat alignment is required for framework-only proposals. The
+existing public transition catches alignment errors and continues without a CDR
+mask for that chain. Inspect the run log for `AbChain alignment failed` before
+interpreting a run as CDR-preserving.
 
-- The official Sapiens VH/VL/tokenizer assets totaled about 4.6 MB and were
-  downloaded into a temporary cache.
-- An initial run exposed a pre-existing `PYTHONPATH` pointing to another
-  application's Python packages. This let pip mistakenly satisfy the ANARCII
-  `msgpack` dependency outside the new environment. The dependency was installed
-  inside the environment and the installation guides now clear `PYTHONPATH`
-  before pip installation and validation.
-- The corrected run exited successfully in 7.123 seconds, excluding the initial
-  model download. Both chains were numbered successfully, with no alignment
-  failure messages. All 32 proposed substitutions were outside Kabat CDRs.
-- The resulting CSV was 760 bytes with two distinct non-parental sequences;
-  normalized Sapiens scores were approximately 0.10555 and 0.10558. Each had
-  one framework mutation and unchanged CDR sequences.
-- All core dependency pins and PyTorch 2.5.1 were checked again with
-  `PYTHONPATH` cleared. `pip check` and all four integration tests passed.
+## Reward provenance
 
-The real OASis DB, AbLang2/Tm and ABodyBuilder2 inference have not been tested
-together in a full multi-objective run. The Linux full-environment recipe has
-not been executed from a clean environment.
+The May ChemTSv3 port was recorded at `b9e745c`. The September update
+adapted the official OASis reward wrapper from the frozen five-case campaign
+to the public package imports. The scorer's source SHA-256 is
+`4c5351e83f44afa205bed538282d3812a5b2c739f661e9c24bcea479602195c2`.
+With the v1 database, the eligible subject counts are 225 for H and 154 for L,
+and the 10% threshold requires 23 and 16 subject hits respectively. As in
+BioPhi v1, eligible subjects from `Corcoran_2016` count in the denominator
+and are excluded from peptide hits.
+The historical `HumannessReward01` class implements a different OASis metric.
+The study example explicitly selects `HumannessRewardOfficialOASis01`.
 
-## Scope of this update
+The OASis-only ablation uses OASis as the search reward. The Sapiens-only
+smoke YAML in this repository is an installation diagnostic. The six optional
+reward columns in the four-objective CSV have weight zero. Their values do not
+contribute to the integrated score. The per-component modules and the order of
+the four terms are listed in the [README](README.md#detailed-workflow).
 
-The baseline is the May 5 ChemTSv3 antibody port, commit
-`b9e745cbda47e76e0a851d111d4a3b0abbd7eb65`.
+## Recorded checks
 
-Updated:
+- **November 7, Linux CPU.** Revisions `9d15ed7` and `cbf2108` were compared
+  with real Sapiens, the v1 OASis database, AbLang2/Tm and ABodyBuilder2, using
+  the supplied Pertuzumab input and seed 1729. All five sequences, their order
+  and all non-time numeric fields matched. In the older revision, an external
+  harness restored logging after the ImmuneBuilder import. Revision `cbf2108`
+  restored logging in the program and wrote the CSV through the standard CLI.
+- **Reward refactor, numerical replay.** The four stored component values from
+  each of the 75,000 full-reward evaluations (25 searches) were passed through
+  the original and refactored aggregation code. The two implementations agreed
+  exactly throughout. The maximum difference from the archived total reward
+  was `1.11e-16` for both versions. This check uses stored component scores.
+- **Structure and output compatibility.** Four archived Eculizumab structures
+  yielded identical CDR scores through the original and refactored
+  framework-alignment code. Regression tests cover unequal loop lengths,
+  AGGRESCAN window boundaries, Tm calibration, loading the reward through
+  ChemTSv3, and the column order of nine- and ten-component CSVs.
+- **CLI comparison with fixed inputs.** The Sapiens-only smoke test reproduced
+  both records from the previous revision. The four-objective CLI was also
+  exercised with seed 1729, a synthetic OASis database, real Sapiens and Tm
+  inference, and the same archived ABodyBuilder2 structure for each VH/VL key
+  in both revisions. The two runs produced the same five candidates in order.
+  All 14 headers and every non-time CSV field matched.
+- **CLI comparison with fresh structure prediction.** On macOS CPU, both revisions
+  were also run with the same seed (1729), real ABodyBuilder2/OpenMM refinement,
+  and the synthetic OASis database. The first three sequences matched in order.
+  The last two sequences in each run differed. On the three common sequences,
+  OASis, Tm and aggregation scores matched exactly. The maximum absolute
+  difference was 0.00180 for the CDR score and 0.000121 for the total reward.
+  Repeating the entire five-candidate run on the original revision also changed
+  the last two sequences relative to its first run. The second original run
+  and the refactored run produced the same five sequences in the same order.
+  Even for the same sequence, fresh refinement can yield small differences
+  in the CDR score and hence in the total reward.
 
-- Added the official OASis paired relaxed identity scorer and a reward subclass.
-- Set the main review YAML to the current OASis/Tm/CDR-RMSD/AGGRESCAN
-  weights of 0.4/0.2/0.1/0.3 and the OASis subject threshold of 0.10.
-- Added objective-initialization guards from the current reward subclass.
-- Added scorer regression checks and ChemTSv3 API integration checks.
+The OASis fixture checks and unit tests can be run from the repository root.
 
-The May Node/Transition adapters, non-OASis objective implementations,
-geometric aggregation, Tm model, launcher, dependency snapshot and
-ChemTSv3 MCTS/UCT execution structure are unchanged. The review example
-still uses five generations. This updates the scientific scoring settings
-within the v3 port; it does not claim to reproduce the production server's
-execution framework or its full 3,000-generation experiments.
+```bash
+python -m tests.check_official_oasis
+python -m unittest discover -v
+```
 
-## Source provenance
-
-The scorer and wrapper were taken from the code frozen for the
-`generation_n5_20260912` campaign, also used for the September 5 official
-OASis five-case campaign. The scorer was copied unchanged. Only the wrapper's
-imports were adapted to the local `reward` package used by ChemTSv3.
-
-| Source | SHA-256 of source file |
-| --- | --- |
-| `official_oasis.py` | `4c5351e83f44afa205bed538282d3812a5b2c739f661e9c24bcea479602195c2` |
-| `official_oasis_reward.py` (before import adaptation) | `41e8749b9fa1853ba090aceb5c57a64730583dd8966a8f71a97b46236b5b4624` |
-
-The scorer uses the OASis v1/BioPhi convention: subjects with at least
-10,000 sequences for the relevant chain contribute to its denominator;
-`Corcoran_2016` is excluded from peptide hits but retained in that denominator.
-With `OASis_9mers_v1.db`, the denominators are H=225 and L=154, giving
-minimum relaxed-threshold hit counts of H=23 and L=16.
-
-The old `reward/oasis_fast.py` and `HumannessReward01` OASis path are legacy
-compatibility code. Selecting the old reward class with a positive OASis
-weight would select the old metric. The main YAML explicitly selects
-`HumannessRewardOfficialOASis01` to avoid that ambiguity.
-
-## Validation scope
-
-Completed for this update:
-
-- SQLite fixture checks passed: the inclusive 10% boundary, distinct-subject
-  counting, excluded-study hits, heavy/light eligibility, missing peptides,
-  invalid sequences and read-only DB access.
-- Paired pooling returned 0.8 for H=1/2 and L=3/3 human windows, rather
-  than the incorrect chain-average value of 0.75.
-- The scorer's bytes match the frozen campaign source. The wrapper matches
-  its source after the two package-import changes.
-- The parsed main YAML matches the current Pertuzumab reward weights,
-  threshold, transition arguments and UCT arguments. All Python files parse,
-  and the Git diff passes whitespace checks.
-
-The ChemTSv3 integration tests were not executed during the initial OASis
-update; they subsequently passed during the user-guide update described above.
-The five-parent comparison against the real OASis DB has not been rerun here.
-No production jobs were changed or launched.
-
-## Remaining review items
-
-- The May review reported that the standard ChemTSv3 CSV output remained
-  empty despite reward updates. The synthetic pipeline now saves nonempty
-  CSV output, but the original issue has not been reproduced or resolved
-  with real model inference.
-- Full multi-objective generation requires the external DB and model assets.
-  API/scorer checks alone do not validate ABodyBuilder2/Tm inference or a
-  complete GPU search.
-- Core dependency installation is now checked on macOS arm64 / Python 3.12.4.
-  The full Linux environment, extension license and public redistribution of
-  the trained Tm model remain open review items.
+Distribution notes for the bundled Tm predictor are in
+[LICENSE_NOTES.md](LICENSE_NOTES.md).

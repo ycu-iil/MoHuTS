@@ -83,11 +83,11 @@ After installing the core dependencies, test class loading and reward evaluation
 through ChemTSv3 using a synthetic OASis database:
 
 ```bash
-python -m unittest tests.test_reward_integration -v
+python -m unittest discover -v
 ```
 
 See [validation status and provenance](../STATUS_FOR_REVIEW.md) for recorded
-results and the remaining full-workflow validation work.
+results, including the Linux CPU four-objective check.
 
 ## Additional settings and output details
 
@@ -120,9 +120,7 @@ equivalence across software versions.
 | Tm model missing or cannot be loaded | Check `tm_model_path`, the included predictor file and the AbLang2/LightGBM dependencies; see [model preparation](installation.md#3-prepare-model-assets) |
 | ABodyBuilder2/CDR-RMSD initialization fails | Check ANARCI/HMMER, OpenMM, pdbfixer, weights and parental references; the official wrapper stops when requested objectives fail to initialize |
 | `AbChain alignment failed` | Check VH/VL order, variable-domain sequences and AbNumber/ANARCII. The current transition continues without CDR exclusion on numbering failure; reject such a run if CDR preservation is required |
-| Empty CSV | Wait for process exit, inspect errors, and set `logging_interval: 1` inside `generator_args` for a short rerun. This is a diagnostic setting, not a confirmed fix for the historical issue |
+| Empty CSV | Let the process exit and check the log for errors. In the pre-`cbf2108` version an ImmuneBuilder import could disable ChemTSv3 logging globally. The CDR module now restores the previous logging threshold after the import. |
 
-The historical empty-CSV report for full multi-objective inference has not been
-reproduced or resolved. Synthetic and Sapiens checks saved nonempty CSVs, but do
-not establish that the original full-workflow issue is fixed. See
-[validation status](../STATUS_FOR_REVIEW.md) for the available evidence.
+See the [validation record](../STATUS_FOR_REVIEW.md) for the checks on real and
+fixture inputs.

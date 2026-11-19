@@ -43,8 +43,8 @@ with a matching 2.5.1 build from the
 [PyTorch instructions](https://pytorch.org/get-started/previous-versions/#v251).
 See the [installation guide](docs/installation.md) for dependency and model setup.
 
-The full Linux installation and four-objective run have not yet been validated
-end to end. Completed checks are recorded in [validation status](STATUS_FOR_REVIEW.md).
+A five-candidate Pertuzumab run with all four objectives was validated on Linux CPU
+at revision `cbf2108`. See [validation and study scope](STATUS_FOR_REVIEW.md).
 
 ## Quick start
 
@@ -76,7 +76,10 @@ unique candidate sequences in one short search.
 
 Results are saved in a timestamped directory beneath
 `generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
-See [outputs](#outputs) for the saved files.
+See [outputs](#outputs) for the saved files. The study used five independent
+3,000-pair searches per case and reward condition. The public example has a
+different search budget and duplicate-path policy. See the
+[comparison with the study runs](STATUS_FOR_REVIEW.md#relationship-to-the-study).
 
 ## Detailed workflow
 
@@ -104,22 +107,30 @@ cp config/humanize_pertuzumab_ab2_cdr_5gen.yaml config/my_antibody.yaml
 Sapiens proposes substitutions outside Kabat CDRs. CDR exclusion requires
 successful antibody numbering; check for numbering errors as described in
 [troubleshooting](docs/development.md#troubleshooting).
-The example combines four normalized scores using the following weights:
+The four components in Methods §2.5 map directly to the following CSV columns.
 
-| Objective | Weight | A higher score indicates |
-| --- | ---: | --- |
-| OASis paired relaxed identity | 0.4 | More human-like 9-residue windows across VH and VL |
-| Predicted Tm | 0.2 | Higher predicted melting temperature |
-| CDR-RMSD | 0.1 | Smaller CDR backbone deviation after framework alignment to the parent |
-| AGGRESCAN-based score | 0.3 | Lower VH aggregation propensity relative to the parent, with a penalty for worsening the VH/VL pair |
+| Component | Weight | CSV column | Calculation |
+| --- | ---: | --- | --- |
+| OASis humanness | 0.4 | `_oasis_01` | Fraction of VH and VL 9-residue windows meeting the 10% subject threshold, pooled across both chains. [OASis scorer](reward/official_oasis.py) |
+| Predicted thermal stability | 0.2 | `_tm_01` | AbLang2/LightGBM predicted Tm, transformed to a 0–1 score. [Tm scorer](reward/tm_reward.py) |
+| CDR structural preservation | 0.1 | `_cdr_rmsd_01` | Mean matched-loop backbone RMSD after joint VH/VL framework alignment, transformed to a 0–1 score. [CDR scorer](reward/cdr_rmsd.py) |
+| Aggregation propensity | 0.3 | `_aggrescan_na4vss_pair_01` | Parent-relative heavy-chain improvement multiplied by a penalty for worsening paired aggregation. [AGGRESCAN scorer](reward/aggregation.py) |
 
 ```text
 reward = OASis^0.4 × Tm_score^0.2 × CDR_score^0.1 × aggregation_score^0.3
 ```
 
-OASis uses a 10% human-subject prevalence threshold and pools window counts
-across both chains to calculate identity on a 0–1 scale. Sapiens supplies
-mutation proposals; its score is not an additional reward in this configuration.
+To follow a candidate through the code, start with [Sapiens mutation proposals](transition/biophi_mutation.py).
+ChemTSv3 selects a child and calls the configured [official OASis reward class](reward/official_oasis_reward.py).
+That class supplies paired OASis identity. Its [base class](reward/humanness_tm_reward_01.py)
+assigns the CSV columns and multiplies the weighted scores.
+
+In this configuration Sapiens proposes substitutions. Its optional scoring
+column and the HuMatch, TAP, LAP, MHC and Rosetta scoring columns
+have zero weight and return zero. Existing CSV readers can continue to use the
+same column names and order. The [optional objectives](reward/optional_objectives.py)
+are used by other configurations, including the Sapiens-only smoke test.
+The manuscript evaluates Rosetta interfaces after candidate selection.
 
 ### 3. Run your configuration
 

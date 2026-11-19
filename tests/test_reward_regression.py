@@ -1,10 +1,15 @@
 """Golden checks for the original MoHuTS reward calculations."""
 
+import math
+from pathlib import Path
+import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from reward.humanness_tm_reward_01 import HumannessReward01, _aggrescan_na4vss
+from reward.cdr_rmsd import CDRStructureMixin
 from reward.tm_reward import TmReward0to1
 
 
@@ -36,6 +41,41 @@ class RewardRegressionTest(unittest.TestCase):
         )
         node = SimpleNamespace(heavy_seq="A" * 110, light_seq="C" * 100)
         self.assertEqual(reward._aggrescan_na4vss_pair_01(node), 0.5)
+
+    def test_mean_loop_rmsd_after_joint_framework_alignment(self):
+        # H1 has two residues and L1 has one. Only L1 moves after alignment.
+        # Equal weighting of the two loops gives d = (0 + 3) / 2 = 1.5 Å.
+        class Prediction:
+            def __init__(self, moved):
+                self.moved = moved
+                self.saves = 0
+
+            def save(self, filename):
+                self.saves += 1
+                records = []
+                sites = [
+                    ("H", 1, 0, 0), ("H", 2, 1, 0), ("L", 1, 0, 1),
+                    ("H", 27, 2, 2), ("H", 28, 3, 2), ("L", 27, 2, 3),
+                ]
+                for serial, (chain, number, x, y) in enumerate(sites, 1):
+                    z = 3 if self.moved and (chain, number) == ("L", 27) else 0
+                    x += 5 if self.moved else 0
+                    records.append(
+                        f"ATOM  {serial:5d}  CA  ALA {chain}{number:4d}    "
+                        f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00  0.00           C\n"
+                    )
+                Path(filename).write_text("".join(records) + "END\n")
+
+        parent, candidate = Prediction(False), Prediction(True)
+        predictor = SimpleNamespace(predict=lambda pair: parent if pair["H"] == "AAA" else candidate)
+        fake_module = SimpleNamespace(ABodyBuilder2=lambda **kwargs: predictor)
+        node = SimpleNamespace(heavy_seq="ACA", light_seq="AAA")
+        score = CDRStructureMixin()
+        score.w_cdr_rmsd = 0.1
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, ImmuneBuilder=fake_module):
+            score._init_structure(True, False, "imgt", directory, "AAA", "AAA", 5.0)
+            self.assertAlmostEqual(score._cdr_rmsd_01(node), (1 + math.exp(-3)) / 2, places=12)
+        self.assertEqual((parent.saves, candidate.saves), (2, 2))
 
     def test_tm_calibration_midpoint_is_half(self):
         import numpy as np

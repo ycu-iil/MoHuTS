@@ -1,4 +1,4 @@
-"""OASis-only behavioral override for the existing multi-objective reward."""
+"""ChemTSv3 entry point for the four-objective MoHuTS example."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from .official_oasis import DEFAULT_MIN_FRACTION_SUBJECTS, OfficialOASisScorer
 
 
 class HumannessRewardOfficialOASis01(HumannessReward01):
-    """Existing reward with only its OASis component replaced.
+    """Score paired OASis identity and combine it with the configured objectives.
 
-    Every non-OASis component, weight, normalization, and geometric aggregation
-    is inherited unchanged from HumannessReward01.
+    The example YAML supplies the four study weights. Older configurations
+    rely on the defaults inherited from HumannessReward01.
     """
 
     def __init__(
