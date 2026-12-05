@@ -7,8 +7,8 @@ For antibody optimization with all four objectives, follow the
 ## Core environment
 
 If you already installed the full environment, use it for the checks below.
-Otherwise, the following smaller environment supports the tests and the
-Sapiens-only check. It does not include the Tm and structure-prediction packages.
+Otherwise, the following smaller environment supports the tests below.
+It omits the Tm and structure-prediction packages.
 Core installation and these checks were verified on macOS arm64 with
 Python 3.12.4 and PyTorch 2.5.1.
 
@@ -42,34 +42,6 @@ python -m pip install -r requirements.txt
 python -m pip check
 ```
 
-## Sapiens-only installation check
-
-The [smoke configuration](../config/humanize_pertuzumab_smoke.yaml) uses Sapiens
-to propose mutations and score candidates. OASis, Tm, CDR-RMSD and aggregation
-rewards are disabled, so the OASis database, Tm predictor and ABodyBuilder2
-weights are not needed. Sapiens retrieves its pretrained weights on first use,
-which requires network access.
-
-```bash
-env -u PYTHONPATH python -m chemtsv3.cli.generation \
-  -c config/humanize_pertuzumab_smoke.yaml
-```
-
-The configuration sets `max_generations: 2`. All proposed children are eligible
-for evaluation (`n_eval_width: .inf`), and the non-batched search stops after two
-newly evaluated unique sequences. Results are written to a timestamped directory
-under `generation_results/smoke_pertuzumab/`.
-
-The validation run took about 7 seconds after downloading the Sapiens weights
-and saved two distinct non-parental sequences, with successful VH/VL numbering
-and unchanged CDR sequences. Check the log for numbering failures and the CSV
-for data rows. This check exercises Sapiens inference, numbering and result
-writing; it does not validate the four-objective workflow.
-
-Keep OASis disabled in this diagnostic configuration. Its legacy reward class
-uses a different OASis metric; use the main example's
-`HumannessRewardOfficialOASis01` for official OASis identity.
-
 ## OASis and ChemTSv3 integration tests
 
 Run the SQLite fixture checks with standard Python, without an external database
@@ -91,11 +63,10 @@ results, including the Linux CPU four-objective check.
 
 ## Additional settings and output details
 
-The example keeps `transition_args.humanize_enable: false`,
+The example keeps `transition_args.allow_cdr_mutations: false`,
 `reward_args.ab2_enable: true` and
 `generator_args.discard_unneeded_states: false`.
-The optional initial humanization step requires additional setup described in
-[the installation guide](installation.md#3-prepare-model-assets).
+The CDR mutation switch controls proposal eligibility independently of CDR-RMSD scoring.
 
 `generator_args.logging_interval: 1` can help inspect short diagnostic runs.
 `generator_args.save_on_completion` requests checkpoint saving and is disabled
@@ -104,7 +75,7 @@ the model-saving hook is invoked. PDB export is not guaranteed for every candida
 
 The CSV starts with `order`, `time`, `key` and `reward`. The active component
 columns in the main example are `_oasis_01`, `_tm_01`, `_cdr_rmsd_01` and
-`_aggrescan_na4vss_pair_01`; disabled objectives may also have zero-valued columns.
+`_aggrescan_na4vss_pair_01`.
 Tm and CDR columns contain normalized scores, not raw temperatures or RMSDs.
 
 Record the Git commit, environment, input FASTA, configuration and external
@@ -119,7 +90,8 @@ equivalence across software versions.
 | `OASis database not found` | Set `OASIS_DB_PATH` to a readable, uncompressed `OASis_9mers_v1.db` |
 | Tm model missing or cannot be loaded | Check `tm_model_path`, the included predictor file and the AbLang2/LightGBM dependencies; see [model preparation](installation.md#3-prepare-model-assets) |
 | ABodyBuilder2/CDR-RMSD initialization fails | Check ANARCI/HMMER, OpenMM, pdbfixer, weights and parental references; the official wrapper stops when requested objectives fail to initialize |
-| `AbChain alignment failed` | Check VH/VL order, variable-domain sequences and AbNumber/ANARCII. The current transition continues without CDR exclusion on numbering failure; reject such a run if CDR preservation is required |
+| `AbChain alignment failed` | Check VH/VL order, variable-domain sequences and AbNumber with ANARCI/HMMER. The current transition continues without CDR exclusion on numbering failure; reject such a run if CDR preservation is required |
+| Plotting fails on a headless machine | Set `MPLBACKEND=Agg` before running ChemTSv3 to save plots without a display |
 | Empty CSV | Let the process exit and check the log for errors. In the pre-`cbf2108` version an ImmuneBuilder import could disable ChemTSv3 logging globally. The CDR module now restores the previous logging threshold after the import. |
 
 See the [validation record](../STATUS_FOR_REVIEW.md) for the checks on real and

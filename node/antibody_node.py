@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Optional, List
+from typing import Any
 
 from chemtsv3.node import Node
 
@@ -44,7 +44,6 @@ class AntibodyNode(Node):
     ) -> None:
         self.heavy_seq = (heavy_seq or "").upper()
         self.light_seq = (light_seq or "").upper()
-        self.siblings: Optional[List[str]] = None
         super().__init__(parent=parent, last_action=last_action, last_prob=last_prob)
 
     def key(self) -> str:

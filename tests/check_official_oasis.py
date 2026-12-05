@@ -147,7 +147,6 @@ def test_real_db(db_path: Path, fasta_root: Path) -> dict:
             raise AssertionError(f"{case}: fast={fast.identity}, official={reference}")
         results[case] = {
             "identity": fast.identity,
-            "percentile": scorer.score_pair_percentile(vh, vl),
             "heavy_identity": fast.heavy.identity,
             "light_identity": fast.light.identity,
             "human_peptides": fast.heavy.human_peptides + fast.light.human_peptides,

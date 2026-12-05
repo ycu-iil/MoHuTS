@@ -15,7 +15,6 @@ import pandas as pd
 
 from node.antibody_node import AntibodyNode
 from transition.biophi_mutation import AA20, BioPhiMutationTransition, _is_kabat_cdr
-from transition.humanize_then_mutate import HumanizeThenMutate, _restore_kabat_cdr
 
 
 @dataclass(frozen=True)
@@ -132,29 +131,38 @@ class MutationTest(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertFalse(_is_kabat_cdr(label))
 
-    def test_disabled_initial_humanization_uses_mutation_and_sets_siblings(self):
+    def test_cdr_switch_filters_before_top_k(self):
         with (
             patch("transition.biophi_mutation.AbChain", side_effect=self.number),
-            patch(
-                "transition.biophi_mutation.sapiens.predict_scores",
-                side_effect=lambda seq, **kwargs: score_table(seq),
-            ),
-            patch.object(
-                HumanizeThenMutate,
-                "_humanize_cli",
-                side_effect=AssertionError("CLI must not run"),
-            ),
+            patch("transition.biophi_mutation.sapiens.predict_scores",
+                  side_effect=lambda seq, **kwargs: score_table(seq)),
         ):
-            children = HumanizeThenMutate(top_k=1, humanize_enable=False).next_nodes(self.node)
-        keys = [child.key() for child in children]
-        self.assertEqual(len(children), 2)
-        for child in children:
-            self.assertEqual(child.siblings, keys)
+            for enabled, positions in [(False, [0, 3, 5]), (True, [0, 1, 2])]:
+                with self.subTest(allow_cdr_mutations=enabled):
+                    transition = BioPhiMutationTransition(top_k=3, allow_cdr_mutations=enabled)
+                    children = transition.next_nodes(self.node)
+                    self.assertEqual(
+                        [child.last_action for child in children],
+                        [(chain, i, "Y") for chain in ("H", "L") for i in positions],
+                    )
+                    self.assertAlmostEqual(sum(child.last_prob for child in children), 1.0)
 
-    def test_humanization_restores_parental_cdrs(self):
-        with patch("transition.humanize_then_mutate.AbChain", side_effect=self.number):
-            self.assertEqual(_restore_kabat_cdr("ACDEFG", "YYYYYY"), "YCDYFY")
-            self.assertEqual(_restore_kabat_cdr("HIKLMN", "YYYYYY"), "YIKYMY")
+    def test_cdr_on_handles_partial_numbering_and_missing_scores(self):
+        scores = score_table(self.node.heavy_seq)
+        scores.loc[0, "A"] = float("nan")
+        scores.loc[1, "Y"] = float("nan")
+        positions = list(map(Position, self.labels["H"][:3]))
+        with (
+            patch("transition.biophi_mutation.AbChain", return_value=SimpleNamespace(positions=positions)),
+            patch("transition.biophi_mutation.sapiens.predict_scores", return_value=scores),
+        ):
+            transition = BioPhiMutationTransition(mutate_chains=("H",), allow_cdr_mutations=True)
+            actions = [child.last_action for child in transition.next_nodes(self.node)]
+            self.assertEqual(actions, [("H", 1, "A"), ("H", 2, "Y")])
+
+    def test_quoted_false_cannot_enable_mutations(self):
+        with self.assertRaisesRegex(TypeError, "allow_cdr_mutations"):
+            BioPhiMutationTransition(allow_cdr_mutations="false")
 
 
 if __name__ == "__main__":

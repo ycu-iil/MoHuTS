@@ -1,9 +1,13 @@
-"""AbLang2/LightGBM Tm prediction and calibrated 0-1 reward wrappers."""
+"""AbLang2/LightGBM Tm prediction and calibrated 0-1 study score."""
 
 from __future__ import annotations
-from typing import List, Callable
-import os, json, math, joblib, pathlib
-import numpy as np
+
+import json
+import math
+import os
+import pathlib
+
+import joblib
 
 
 def _get_ablang2_embedding(heavy_seq: str, light_seq: str):
@@ -17,34 +21,9 @@ def _get_ablang2_embedding(heavy_seq: str, light_seq: str):
     return get_ablang2_embedding(heavy_seq, light_seq)
 
 
-class ThermoStabilityReward:
-    def __init__(
-        self,
-        model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl",
-        temp_scaling: tuple[float, float] = (70.0, 5.0),
-    ):
-        if not os.path.isfile(model_path):
-            raise FileNotFoundError(f"model_path not found: {model_path}")
-        self.model = joblib.load(model_path)
-        self.mu, self.sig = temp_scaling
-        print(f"[ThermoStabilityReward] LightGBM loaded ({model_path})")
+class TmReward0to1:
+    """Map the predicted Tm to a sigmoid score centered at the calibration mean."""
 
-    def __call__(self, node) -> float:
-        emb = _get_ablang2_embedding(node.heavy_seq, node.light_seq).reshape(1, -1)
-        tm = float(self.model.predict(emb)[0])
-        if not hasattr(node, "extra_info"):
-            node.extra_info = {}
-        node.extra_info["predicted_tm"] = tm
-        return (tm - self.mu) / self.sig if self.sig else tm
-
-    def objective_functions(self) -> List[Callable[[object], float]]:
-        return [self.__call__]
-
-    def reward_from_objective_values(self, vals: List[float]) -> float:
-        return vals[0]
-
-
-class TmReward0to1(ThermoStabilityReward):
     _STAT_PATH = pathlib.Path(__file__).with_name("tm_mu_sigma.json")
     try:
         with _STAT_PATH.open() as fp:
@@ -52,13 +31,14 @@ class TmReward0to1(ThermoStabilityReward):
         _mu = float(_stats["mu"])
         _sig = max(float(_stats["sigma"]), 1e-6)
     except FileNotFoundError:
+        # These legacy defaults apply only when the calibration file is absent.
         _mu = 70.0
         _sig = 5.0
 
-    def __init__(
-        self, model_path: str = "/data/yoshimura/project/molgen/transition/ablang2_tm_lgbm.pkl"
-    ):
-        super().__init__(model_path=model_path, temp_scaling=(self._mu, self._sig))
+    def __init__(self, model_path: str):
+        if not os.path.isfile(model_path):
+            raise FileNotFoundError(f"model_path not found: {model_path}")
+        self.model = joblib.load(model_path)
 
     def __call__(self, node) -> float:
         emb = _get_ablang2_embedding(node.heavy_seq, node.light_seq).reshape(1, -1)
@@ -68,9 +48,3 @@ class TmReward0to1(ThermoStabilityReward):
         node.extra_info["predicted_tm"] = tm
         z = (tm - self._mu) / self._sig
         return 1.0 / (1.0 + math.exp(-z))
-
-    def objective_functions(self) -> List[Callable[[object], float]]:
-        return [self.__call__]
-
-    def reward_from_objective_values(self, vals: List[float]) -> float:
-        return vals[0]

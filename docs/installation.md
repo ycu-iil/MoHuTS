@@ -30,8 +30,8 @@ save `conda env export` and `python -m pip freeze` with each run.
 This is an installation recipe, not a cross-platform lockfile.
 
 [ImmuneBuilder](https://github.com/oxpig/ImmuneBuilder#install) requires ANARCI
-for numbering and OpenMM/pdbfixer for refinement. These are additional to
-ANARCII, which the extension uses for mutation numbering. Installing
+for numbering and OpenMM/pdbfixer for refinement. The main example also uses ANARCI
+for Kabat numbering. Installing
 `ImmuneBuilder` with pip alone does not provide the full native toolchain.
 
 Check the additional modules and HMMER command:
@@ -71,23 +71,17 @@ is not required.
 | Asset | How it is supplied |
 | --- | --- |
 | Sapiens | The [Sapiens package](https://github.com/Merck/Sapiens) retrieves pretrained weights on first use |
-| ANARCII numbering models | Included in the [ANARCII package](https://github.com/oxpig/ANARCII) |
 | AbLang2 paired weights | Retrieved by the [AbLang2 package](https://github.com/oxpig/AbLang2) when first initialized |
 | ABodyBuilder2 weights | Retrieved using the [ImmuneBuilder package](https://github.com/oxpig/ImmuneBuilder) and its official download mechanism |
 | Trained Tm predictor | Included at [`transition/ablang2_tm_lgbm.pkl`](../transition/ablang2_tm_lgbm.pkl); see [distribution status](../LICENSE_NOTES.md) |
-| Score calibration | Included in [`reward/tm_mu_sigma.json`](../reward/tm_mu_sigma.json) and [`reward/sapiens_mu_sigma.json`](../reward/sapiens_mu_sigma.json) |
+| Score calibration | Included in [`reward/tm_mu_sigma.json`](../reward/tm_mu_sigma.json) |
 
 Allow network access on first use when a package needs to retrieve weights.
 For offline compute nodes, prepare assets with the same package versions
 and documented cache locations before starting a search. Replacing the Tm
 predictor also requires checking its expected AbLang2 features and calibration.
 
-The example uses `humanize_enable: false`. Enabling the optional
-initial humanization step additionally requires the
-[BioPhi CLI](https://github.com/Merck/BioPhi#2-install-biophi-using-conda) and a
-valid `OASIS_DB_PATH`, even if the OASis reward weight is zero. That path has not
-been validated here and is not part of the Quick start. AGGRESCAN is implemented locally;
-the example does not require Rosetta, Humatch or NetMHCIIpan executables.
+Mutation proposals use the Sapiens package directly. AGGRESCAN is implemented locally.
 
 ## 4. Run the example
 

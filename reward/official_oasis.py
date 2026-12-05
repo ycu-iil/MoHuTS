@@ -2,7 +2,6 @@
 
 This module reproduces the OASis identity definition from Prihoda et al.
 (2022) and the BioPhi reference implementation against OASis_9mers_v1.db.
-It deliberately does not use the legacy peptide-subject-ID percentile code.
 """
 
 from __future__ import annotations
@@ -198,18 +197,3 @@ class OfficialOASisScorer:
 
     def score_pair_identity(self, heavy_sequence: str, light_sequence: str) -> float:
         return self.score_pair(heavy_sequence, light_sequence).identity
-
-    def score_pair_percentile(self, heavy_sequence: str, light_sequence: str) -> float:
-        """Return the official therapeutic-mAb percentile for reporting only."""
-        identity = self.score_pair_identity(heavy_sequence, light_sequence)
-        try:
-            from biophi.humanization.methods.stats import get_oasis_percentile
-        except ImportError as exc:  # pragma: no cover - runtime environment check
-            raise RuntimeError("BioPhi is required to calculate OASis percentile") from exc
-        return float(
-            get_oasis_percentile(
-                chain_type="mean",
-                oasis_identity=identity,
-                min_fraction_subjects=self.min_fraction_subjects,
-            )
-        )

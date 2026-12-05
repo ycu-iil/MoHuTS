@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from reward.humanness_tm_reward_01 import HumannessReward01, _aggrescan_na4vss
+from reward.aggregation import AggregationMixin, _aggrescan_na4vss
 from reward.cdr_rmsd import CDRStructureMixin
 from reward.tm_reward import TmReward0to1
 
@@ -30,15 +30,9 @@ class RewardRegressionTest(unittest.TestCase):
                 self.assertAlmostEqual(_aggrescan_na4vss(sequence), expected, places=12)
 
     def test_parental_aggregation_score_is_half(self):
-        reward = HumannessReward01(
-            oasis_db="",
-            w_sapiens=0.0,
-            w_tm=0.0,
-            w_cdr_rmsd=0.0,
-            w_aggrescan=1.0,
-            start_mouse_vh="A" * 110,
-            start_mouse_vl="C" * 100,
-        )
+        reward = AggregationMixin()
+        reward.w_aggrescan = 1.0
+        reward._init_aggregation("A" * 110, "C" * 100)
         node = SimpleNamespace(heavy_seq="A" * 110, light_seq="C" * 100)
         self.assertEqual(reward._aggrescan_na4vss_pair_01(node), 0.5)
 

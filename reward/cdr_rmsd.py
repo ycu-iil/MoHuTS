@@ -420,6 +420,8 @@ class CDRStructureMixin:
         cdr_count = 0
 
         ref_cdr_atoms = self._start_mouse_cdr_atoms
+        # Compare atoms in extraction order. Only loops with equal, nonzero
+        # atom counts contribute, and each included loop has equal weight.
         for name in ref_cdr_atoms.keys():
             ref_atoms = ref_cdr_atoms.get(name)
             gen_atoms = gen_cdr_atoms.get(name)
@@ -448,6 +450,8 @@ class CDRStructureMixin:
         avg_rmsd = total_rmsd / cdr_count
         scaled_rmsd = avg_rmsd / self.cdr_rmsd_max
 
+        # The raw sigmoid reaches 0.5 at 0.3 times cdr_rmsd_max.
+        # Dividing by the value at zero gives identical structures a score of 1.
         raw_score = 1.0 / (1.0 + math.exp(10.0 * (scaled_rmsd - 0.3)))
         score_at_zero = 1.0 / (1.0 + math.exp(10.0 * (0.0 - 0.3)))
         score = raw_score / score_at_zero

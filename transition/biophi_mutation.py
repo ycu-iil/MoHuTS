@@ -3,7 +3,7 @@ from node.antibody_node import AntibodyNode
 import sapiens
 import pandas as pd
 import re
-from typing import Optional, Set
+from typing import Optional
 from abnumber.chain import Chain as AbChain
 
 AA20 = "ACDEFGHIKLMNPQRSTVWY"
@@ -13,12 +13,6 @@ def _imgt_major(label) -> Optional[int]:
     """Return the numeric portion of a position label, ignoring insertion suffixes."""
     m = re.search(r"(\d+)", str(label))
     return int(m.group(1)) if m else None
-
-
-def _is_imgt_cdr(label) -> bool:
-    """Identify IMGT CDR positions using the integer portion of each label."""
-    n = _imgt_major(label)
-    return n is not None and ((27 <= n <= 38) or (56 <= n <= 65) or (105 <= n <= 117))
 
 
 def _is_kabat_cdr(label) -> bool:
@@ -40,9 +34,18 @@ def _is_kabat_cdr(label) -> bool:
 
 class BioPhiMutationTransition(Transition):
     def __init__(
-        self, top_k: int = 5, mutate_chains: tuple[str, ...] = ("H", "L"), logger=None
+        self,
+        top_k: int = 5,
+        mutate_chains: tuple[str, ...] = ("H", "L"),
+        logger=None,
+        use_anarcii: bool = True,
+        allow_cdr_mutations: bool = False,
     ) -> None:
+        if not isinstance(allow_cdr_mutations, bool):
+            raise TypeError("allow_cdr_mutations must be a YAML boolean (true or false)")
+        self.allow_cdr_mutations = allow_cdr_mutations
         self.top_k = top_k
+        self.use_anarcii = use_anarcii
 
         self.mutate_chains = tuple(mutate_chains)
         super().__init__(logger=logger)
@@ -88,13 +91,15 @@ class BioPhiMutationTransition(Transition):
                 )
                 continue
 
+            # Number the current chain at expansion, as in the study. The
+            # parent-position CDR check on saved results is a separate audit.
             try:
                 positions = list(
                     AbChain(
                         sequence=seq,
                         scheme="kabat",
                         cdr_definition="kabat",
-                        use_anarcii=True,
+                        use_anarcii=self.use_anarcii,
                     ).positions
                 )
 
@@ -107,9 +112,14 @@ class BioPhiMutationTransition(Transition):
                 )
             except Exception as e:
                 print(f"[DEBUG biophi_mutation] chain={chain}: AbChain alignment failed: {e}")
+                # Historical fallback: no CDR mask on this chain if alignment fails.
                 positions = [None] * seqlen
 
             L = min(seqlen, len(scores))
+            # The archived Kabat CDR-ON version also clipped partial alignments
+            # and ignored missing scores. Keep those checks specific to ON.
+            if self.allow_cdr_mutations:
+                L = min(L, len(positions))
             print(f"[DEBUG biophi_mutation] chain={chain} effective length L={L}")
 
             cur_scores = []
@@ -117,15 +127,18 @@ class BioPhiMutationTransition(Transition):
 
             for p in range(L):
                 label = positions[p].format() if positions[p] is not None else None
-                in_cdr = _is_kabat_cdr(label) if label is not None else False
-                if in_cdr:
+                # Apply the study mask before ranking eligible positions.
+                if not self.allow_cdr_mutations and _is_kabat_cdr(label):
                     continue
 
                 cur_aa = seq[p]
                 if cur_aa not in scores.columns:
                     continue
 
-                cur_scores.append(float(scores.iloc[p][cur_aa]))
+                current = scores.iloc[p][cur_aa]
+                if self.allow_cdr_mutations and pd.isna(current):
+                    continue
+                cur_scores.append(float(current))
                 cur_index.append(p)
 
             if not cur_index:
@@ -163,14 +176,9 @@ class BioPhiMutationTransition(Transition):
                     continue
 
                 label = positions[p].format() if positions[p] is not None else None
-                if label is not None and _is_kabat_cdr(label):
-                    print(
-                        f"[DEBUG biophi_mutation] chain={chain} idx={p} Kabat={label}: "
-                        "CDR at second check, skip"
-                    )
-                    continue
-
                 row = scores.iloc[p][available_cols]
+                if self.allow_cdr_mutations:
+                    row = pd.to_numeric(row, errors="coerce").dropna()
                 cur_aa = seq[p]
                 if cur_aa in row.index:
                     row = row.drop(cur_aa)

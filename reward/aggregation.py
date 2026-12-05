@@ -28,7 +28,6 @@ _AGGRESCAN_A3V: dict[str, float] = {
     "E": -1.412,
     "D": -1.836,
 }
-_AGGRESCAN_HST = -0.02
 _AGGRESCAN_NTERM_A3V = (_AGGRESCAN_A3V["K"] + _AGGRESCAN_A3V["R"]) / 2.0
 _AGGRESCAN_CTERM_A3V = (_AGGRESCAN_A3V["D"] + _AGGRESCAN_A3V["E"]) / 2.0
 
@@ -82,6 +81,7 @@ def _aggrescan_a4v_profile(seq: str) -> list[float]:
 
 
 def _aggrescan_na4vss(seq: str) -> float:
+    """Return 100 times the mean of the smoothed residue profile for one chain."""
     profile = _aggrescan_a4v_profile(seq)
     if not profile:
         return 0.0
@@ -139,6 +139,8 @@ class AggregationMixin:
                 x_h = (self._aggrescan_parent_h - na4vss_h) / max(self._aggrescan_h_half_gap, 1e-6)
                 score_h = 1.0 / (1.0 + math.exp(-x_h))
 
+                # A lower propensity is favorable. Penalize the VH score only
+                # when the length-weighted pair exceeds the parental pair value.
                 delta_pair = na4vss_pair - self._aggrescan_parent_pair
                 if delta_pair <= 0.0:
                     pair_guard = 1.0
@@ -149,6 +151,7 @@ class AggregationMixin:
 
                 score = score_h * pair_guard
             else:
+                # Legacy configurations without a parent use a fixed pair baseline.
                 x = (self._aggrescan_midpoint - na4vss_pair) / max(self._aggrescan_half_gap, 1e-6)
                 score = 1.0 / (1.0 + math.exp(-x))
 

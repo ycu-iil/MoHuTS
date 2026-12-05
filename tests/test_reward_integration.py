@@ -7,24 +7,21 @@ Requires the port's Python dependencies, but no external OASis DB or GPU.
 import copy
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from chemtsv3.generator import MCTS
-from chemtsv3.policy import UCT
 from chemtsv3.utils import conf_from_yaml, generator_from_conf
 
-from reward.humanness_tm_reward_01 import HumannessReward01
-from reward.official_oasis_reward import HumannessRewardOfficialOASis01
+from policy.research_uct import ResearchUCT
+from reward.mohuts_reward import HumannessRewardOfficialOASis01
 from tests.check_official_oasis import build_synthetic_db
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WEIGHTS = dict(
-    w_sapiens=0.0, w_oasis=0.4, w_humatch=0.0, w_tm=0.2,
-    w_cdr_rmsd=0.1, w_tap=0.0, w_lap=0.0, w_mhc=0.0,
-    w_rosetta=0.0, w_aggrescan=0.3,
-)
+WEIGHTS = dict(w_oasis=0.4, w_tm=0.2, w_cdr_rmsd=0.1, w_aggrescan=0.3)
+COLUMNS = ["_oasis_01", "_tm_01", "_cdr_rmsd_01", "_aggrescan_na4vss_pair_01"]
 
 
 class RewardIntegrationTest(unittest.TestCase):
@@ -35,6 +32,18 @@ class RewardIntegrationTest(unittest.TestCase):
         build_synthetic_db(self.db)
         self.conf = conf_from_yaml(ROOT / "config/humanize_pertuzumab_ab2_cdr_5gen.yaml")
         self.oasis_only = {key: float(key == "w_oasis") for key in WEIGHTS}
+
+    def test_study_uct_draws_only_from_exact_maxima(self):
+        policy = ResearchUCT(**self.conf["policy_args"])
+        root = SimpleNamespace(n=4)
+        root.children = [
+            SimpleNamespace(parent=root, n=1, sum_r=r, best_r=r, last_prob=1.0)
+            for r in (0.5, 0.5 - 5e-13, 0.5)
+        ]
+        first, _, last = root.children
+        with patch("policy.research_uct.random.choices", return_value=[last]) as draw:
+            self.assertIs(policy.select_child(root), last)
+            draw.assert_called_once_with([first, last], weights=[1.0, 1.0], k=1)
 
     def test_v3_loads_and_evaluates_official_reward(self):
         # Keep the shipped class names and API settings, with OASis as the
@@ -47,58 +56,52 @@ class RewardIntegrationTest(unittest.TestCase):
         conf["reward_args"].update(oasis_db=str(self.db), ab2_enable=False)
         generator = generator_from_conf(conf, base_dir=str(ROOT))
         self.assertIsInstance(generator, MCTS)
-        self.assertIsInstance(generator.policy, UCT)
+        self.assertIsInstance(generator.policy, ResearchUCT)
+        self.assertFalse(generator.avoid_duplicates)
+        self.assertFalse(generator.transition.use_anarcii)
+        self.assertFalse(generator.transition.allow_cdr_mutations)
         self.assertIsInstance(generator.reward, HumannessRewardOfficialOASis01)
         self.assertEqual(generator.n_eval_width, 1)
-        with patch.object(generator.reward._bio_phi, "_oasis_percentile",
-                          side_effect=AssertionError("Legacy OASis was called")):
-            values, reward = generator._eval(generator.root)
-        self.assertEqual(values[1], 0.8)
+        values, reward = generator._eval(generator.root)
+        self.assertEqual(generator.reward.objective_names(), COLUMNS)
+        self.assertEqual(values, [0.8, 0.0, 0.0, 0.0])
         self.assertEqual(reward, 0.8)
 
-    def test_current_weights_keep_geometric_aggregation(self):
-        for name, value in WEIGHTS.items():
-            self.assertEqual(self.conf["reward_args"][name], value)
-        reward = HumannessRewardOfficialOASis01(
-            oasis_db=str(self.db), ab2_enable=False, **self.oasis_only
-        )
-        # Check aggregation separately from the expensive predictors.
-        for name, value in WEIGHTS.items():
-            setattr(reward, name, value)
-        result = reward.reward_from_objective_values(
-            [0.0, 0.8, 0.0, 0.7, 0.9, 0.0, 0.0, 0.0, 0.0, 0.6]
-        )
-        self.assertAlmostEqual(result, 0.8 ** 0.4 * 0.7 ** 0.2 * 0.9 ** 0.1 * 0.6 ** 0.3)
+    def test_four_objective_config_and_product(self):
+        args = dict(self.conf["reward_args"], oasis_db=str(self.db))
+        self.assertEqual({k: v for k, v in args.items() if k.startswith("w_")}, WEIGHTS)
 
-    def test_saved_csv_column_order_and_single_weight_replay(self):
-        # Archived CSVs include six optional scores even in four-objective runs.
-        columns = [
-            ("w_sapiens", "_sapiens_01"),
-            ("w_oasis", "_oasis_01"),
-            ("w_humatch", "_humatch_hl_01"),
-            ("w_tm", "_tm_01"),
-            ("w_cdr_rmsd", "_cdr_rmsd_01"),
-            ("w_tap", "_tap_01"),
-            ("w_lap", "_lap_01"),
-            ("w_mhc", "_mhc_01"),
-            ("w_rosetta", "_rosetta_01"),
-            ("w_aggrescan", "_aggrescan_na4vss_pair_01"),
-        ]
-        reward = HumannessRewardOfficialOASis01(
-            oasis_db=str(self.db), ab2_enable=False, **self.oasis_only
-        )
-        names = [name for _, name in columns]
-        self.assertEqual(reward.objective_names(), names[:-1])
-        values = [(index + 1) / 16 for index in range(len(columns))]
-        for index, (active_weight, _) in enumerate(columns):
-            with self.subTest(weight=active_weight):
-                for weight, _ in columns:
-                    setattr(reward, weight, float(weight == active_weight))
-                self.assertEqual(reward.reward_from_objective_values(values), values[index])
+        def reference(reward, **kwargs):
+            reward._ab2_enable = True
+            reward._start_mouse_cdr_atoms = {"H1": [1]}
+            reward._start_mouse_fr_atom_map = {"H": 1}
 
-        self.assertEqual(reward.objective_names(), names)
-        self.assertEqual(reward.reward_from_objective_values(values[:-1]), 0.0)
-        self.assertEqual(reward.reward_from_objective_values(values + [0.99]), values[-1])
+        cls = HumannessRewardOfficialOASis01
+        with (
+            patch("reward.mohuts_reward.TmReward0to1") as tm,
+            patch.object(cls, "_init_structure", reference),
+            patch.object(cls, "_cdr_rmsd_01", lambda self, node: 0.9),
+            patch.object(cls, "_aggrescan_na4vss_pair_01", lambda self, node: 0.6),
+        ):
+            tm.return_value.return_value = 0.7
+            reward = cls(**args)
+            node = SimpleNamespace(heavy_seq="AAAAAAAAAC", light_seq="CCCCCCCCCCC")
+            values, total = reward.objective_values_and_reward(node)
+            self.assertEqual(values, [0.8, 0.7, 0.9, 0.6])
+            self.assertAlmostEqual(total, 0.8 ** 0.4 * 0.7 ** 0.2 * 0.9 ** 0.1 * 0.6 ** 0.3)
+            self.assertEqual(reward(node), total)
+
+    def test_four_columns_and_single_weight_replay(self):
+        reward = HumannessRewardOfficialOASis01(oasis_db=str(self.db), **self.oasis_only)
+        self.assertEqual(reward.objective_names(), COLUMNS)
+        values = [0.2, 0.3, 0.4, 0.5]
+        for index, active in enumerate(WEIGHTS):
+            for weight in WEIGHTS:
+                setattr(reward, weight, float(weight == active))
+            self.assertEqual(reward.reward_from_objective_values(values), values[index])
+        # Reject positional input from old ten-score files to avoid a silent column shift.
+        with self.assertRaises(ValueError):
+            reward.reward_from_objective_values([0.0] * 10)
 
     def test_requested_cdr_requires_initialized_reference(self):
         weights = dict(self.oasis_only, w_oasis=0.9, w_cdr_rmsd=0.1)
@@ -108,14 +111,14 @@ class RewardIntegrationTest(unittest.TestCase):
             )
 
     def test_silent_weight_change_is_rejected(self):
-        def failed_helper(reward, **kwargs):
-            for name, value in self.oasis_only.items():
-                setattr(reward, name, value)
-            reward.w_oasis = 0.0
+        def failed_reference(reward, **kwargs):
+            reward.w_cdr_rmsd = 0.0
 
-        with patch.object(HumannessReward01, "__init__", failed_helper):
-            with self.assertRaisesRegex(RuntimeError, "changed configured weights"):
-                HumannessRewardOfficialOASis01(oasis_db=str(self.db), **self.oasis_only)
+        cls = HumannessRewardOfficialOASis01
+        weights = dict(self.oasis_only, w_oasis=0.9, w_cdr_rmsd=0.1)
+        with patch.object(cls, "_init_structure", failed_reference):
+            with self.assertRaisesRegex(RuntimeError, "ABodyBuilder2/CDR-RMSD"):
+                cls(oasis_db=str(self.db), **weights)
 
 
 if __name__ == "__main__":

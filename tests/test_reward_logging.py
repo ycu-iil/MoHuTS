@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from reward.humanness_tm_reward_01 import HumannessReward01
+from reward.cdr_rmsd import CDRStructureMixin
 
 
 class RewardLoggingTest(unittest.TestCase):
@@ -17,14 +17,10 @@ class RewardLoggingTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
 
     def make_reward(self):
-        return HumannessReward01(
-            oasis_db="",
-            w_sapiens=1.0,
-            w_tm=0.0,
-            w_cdr_rmsd=0.0,
-            ab2_enable=True,
-            ab2_out_dir=self.directory.name,
-        )
+        reward = CDRStructureMixin()
+        reward.w_cdr_rmsd = 0.0
+        reward._init_structure(True, False, "imgt", self.directory.name, None, None, 5.0)
+        return reward
 
     def test_import_restores_previous_logging_threshold(self):
         original_import = builtins.__import__

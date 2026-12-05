@@ -18,7 +18,7 @@ The installation below targets Linux with Conda or Mamba and Python 3.11.
 | ChemTSv3 | 1.0.0 | Monte Carlo tree search |
 | PyTorch | 2.5.1 | Model inference |
 | Sapiens | 1.1.0 | Mutation proposals |
-| AbNumber / ANARCII | 0.4.4 / 2.0.6 | Antibody numbering |
+| AbNumber | 0.4.4 | Kabat numbering via ANARCI and HMMER in the study configuration |
 | AbLang2 / LightGBM | 0.2.1 / 4.6.0 | Tm prediction |
 | ImmuneBuilder | 1.2 | ABodyBuilder2 structures for CDR-RMSD |
 
@@ -77,9 +77,23 @@ unique candidate sequences in one short search.
 Results are saved in a timestamped directory beneath
 `generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
 See [outputs](#outputs) for the saved files. The study used five independent
-3,000-pair searches per case and reward condition. The public example has a
-different search budget and duplicate-path policy. See the
+3,000-pair searches per case and reward condition. The example uses the study search rules with a shorter budget and no fixed seed. See the
 [comparison with the study runs](STATUS_FOR_REVIEW.md#relationship-to-the-study).
+
+### 3. Follow one search step
+
+1. Load the parent VH/VL pair from FASTA. Select a leaf using
+   [ResearchUCT](policy/research_uct.py). Unvisited children have priority.
+   For visited children the score is `0.5 × mean + 0.5 × best + 0.01 × sqrt(ln(parent visits) / visits)`.
+   Only exact maxima enter the tie draw.
+2. At expansion, [Sapiens](transition/biophi_mutation.py) proposes substitutions
+   outside the current chain's Kabat CDRs, up to 16 per chain. Sample one child
+   uniformly. A previously unvisited leaf can be evaluated directly.
+3. For a new pair, compute the four scores below and write one CSV row.
+   Keep alternate paths to the same pair. Reuse its recorded reward without
+   counting it again toward the budget.
+4. Backpropagate the reward along the selected path, updating visit counts,
+   totals and maxima. Repeat until the unique-pair budget is reached.
 
 ## Detailed workflow
 
@@ -104,7 +118,21 @@ cp config/humanize_pertuzumab_ab2_cdr_5gen.yaml config/my_antibody.yaml
 - Set `output_dir` and `reward_args.ab2_out_dir` for your experiment, and adjust
   `max_generations` to the desired search budget.
 
-Sapiens proposes substitutions outside Kabat CDRs. CDR exclusion requires
+The study starts directly from the parental pair. When updating an older
+configuration, select `BioPhiMutationTransition` and replace `humanize_enable`
+with `allow_cdr_mutations` under `transition_args`. The two options have
+different meanings. Initial humanization is no longer performed.
+
+- `allow_cdr_mutations: false` (default, paper) excludes Kabat CDR positions
+  before ranking substitutions.
+- `allow_cdr_mutations: true` includes those positions in the same ranking.
+  This can change the proposed pairs and the subsequent search path.
+
+Use unquoted YAML booleans. Both modes retain the configured CDR-RMSD weight.
+
+The study checked unchanged residues at parental Kabat CDR positions.
+Independent numbering of a candidate can shift the extracted loop boundaries.
+CDR exclusion during expansion requires
 successful antibody numbering; check for numbering errors as described in
 [troubleshooting](docs/development.md#troubleshooting).
 The four components in Methods §2.5 map directly to the following CSV columns.
@@ -120,17 +148,14 @@ The four components in Methods §2.5 map directly to the following CSV columns.
 reward = OASis^0.4 × Tm_score^0.2 × CDR_score^0.1 × aggregation_score^0.3
 ```
 
-To follow a candidate through the code, start with [Sapiens mutation proposals](transition/biophi_mutation.py).
-ChemTSv3 selects a child and calls the configured [official OASis reward class](reward/official_oasis_reward.py).
-That class supplies paired OASis identity. Its [base class](reward/humanness_tm_reward_01.py)
-assigns the CSV columns and multiplies the weighted scores.
+[Sapiens](transition/biophi_mutation.py) proposes substitutions.
+ChemTSv3 calls [HumannessRewardOfficialOASis01](reward/mohuts_reward.py).
+This class initializes the four scorers, defines the CSV column order and
+multiplies the weighted scores.
 
-In this configuration Sapiens proposes substitutions. Its optional scoring
-column and the HuMatch, TAP, LAP, MHC and Rosetta scoring columns
-have zero weight and return zero. Existing CSV readers can continue to use the
-same column names and order. The [optional objectives](reward/optional_objectives.py)
-are used by other configurations, including the Sapiens-only smoke test.
-The manuscript evaluates Rosetta interfaces after candidate selection.
+For the OASis-only comparison in the paper, use the same scorer and database.
+Set `w_oasis` to 1, set `w_tm`, `w_cdr_rmsd` and `w_aggrescan` to 0, and set
+`ab2_enable` to `false`. The other three score columns then contain zeros.
 
 ### 3. Run your configuration
 
@@ -145,7 +170,8 @@ env -u PYTHONPATH python -m chemtsv3.cli.generation -c config/my_antibody.yaml
 | `root` | Input VH/VL FASTA path |
 | `output_dir` | Parent directory for timestamped run directories |
 | `max_generations` | Budget of newly evaluated unique sequences |
-| `seed` | Random seed; unset in the example |
+| `seed` | Random seed, unset in the example. Fresh structure refinement can change scores and search order. |
+| `transition_args.allow_cdr_mutations` | Include Kabat CDR positions in proposals. The study uses `false`. |
 | `transition_args.top_k` | Maximum mutation positions per chain; `16` in the example |
 | `transition_args.mutate_chains` | Chains to mutate: `[H, L]`, `[H]` or `[L]` |
 | `reward_class` | `HumannessRewardOfficialOASis01` for official OASis identity |
@@ -165,8 +191,10 @@ See the [example YAML](config/humanize_pertuzumab_ab2_cdr_5gen.yaml) for all set
 Each run directory contains a configuration copy (`config.yaml`), logs (`*.log`),
 sequence and score tables (`*.csv`), and reward plots (`*.png`). The CSV's `key`
 column contains the VH/VL pair as `VH|VL`; `reward` contains the combined score.
-The four objective columns contain normalized scores, including the Tm and
-CDR-RMSD columns.
+The eight CSV columns are `order`, `time`, `key`, `reward`, `_oasis_01`, `_tm_01`,
+`_cdr_rmsd_01` and `_aggrescan_na4vss_pair_01`. The last four are normalized scores.
+Archived study files contain additional columns. Select the eight columns by name
+in this order before reusing an archived four-objective table in ChemTSv3.
 
 Check the log and CSV records before increasing the search budget. For known
 output issues and error messages, see [troubleshooting](docs/development.md#troubleshooting).
