@@ -1,0 +1,6 @@
+case,pdb_id,heavy_chain,light_chain,antigen_chains,interface
+certolizumab,5WUX,A,B,F,AB_F
+pertuzumab,1S78,D,C,A,CD_A
+bevacizumab,1BJ1,H,L,V/W,HL_VW
+omalizumab,5HYS,A,B,G,AB_G
+eculizumab,5I5K,H,L,B,B_HL
