@@ -12,9 +12,11 @@ import unittest
 from unittest.mock import patch
 
 import pandas as pd
+from chemtsv3.utils import class_from_package
 
 from node.antibody_node import AntibodyNode
-from transition.biophi_mutation import AA20, BioPhiMutationTransition, _is_kabat_cdr
+from transition.biophi_mutation import BioPhiMutationTransition
+from transition.sapiens_mutation import AA20, SapiensMutationTransition, _is_kabat_cdr
 
 
 @dataclass(frozen=True)
@@ -65,13 +67,13 @@ class MutationTest(unittest.TestCase):
 
     def test_framework_proposals_match_original_order_and_probabilities(self):
         with (
-            patch("transition.biophi_mutation.AbChain", side_effect=self.number),
+            patch("transition.sapiens_mutation.AbChain", side_effect=self.number),
             patch(
-                "transition.biophi_mutation.sapiens.predict_scores",
+                "transition.sapiens_mutation.sapiens.predict_scores",
                 side_effect=lambda seq, **kwargs: score_table(seq),
             ),
         ):
-            children = BioPhiMutationTransition(top_k=2).next_nodes(self.node)
+            children = SapiensMutationTransition(top_k=2).next_nodes(self.node)
         self.assertEqual(
             [child.last_action for child in children],
             [("H", 0, "Y"), ("H", 3, "Y"), ("L", 0, "Y"), ("L", 3, "Y")],
@@ -84,18 +86,41 @@ class MutationTest(unittest.TestCase):
                 self.assertEqual(child.heavy_seq[index], self.node.heavy_seq[index])
                 self.assertEqual(child.light_seq[index], self.node.light_seq[index])
 
-    def test_heavy_only_proposals_leave_light_chain_unchanged(self):
-        with (
-            patch("transition.biophi_mutation.AbChain", side_effect=self.number),
-            patch(
-                "transition.biophi_mutation.sapiens.predict_scores",
-                side_effect=lambda seq, **kwargs: score_table(seq),
-            ),
+    def test_single_chain_proposals_preserve_the_other_chain(self):
+        for chain, selected, other in (
+            ("H", "heavy_seq", "light_seq"),
+            ("L", "light_seq", "heavy_seq"),
         ):
-            children = BioPhiMutationTransition(top_k=2, mutate_chains=("H",)).next_nodes(self.node)
-        self.assertEqual(len(children), 2)
-        self.assertTrue(all(child.light_seq == self.node.light_seq for child in children))
-        self.assertEqual([child.last_prob for child in children], [0.5, 0.5])
+            sequence = getattr(self.node, selected)
+            with (
+                self.subTest(chain=chain),
+                patch("transition.sapiens_mutation.AbChain", side_effect=self.number),
+                patch(
+                    "transition.sapiens_mutation.sapiens.predict_scores",
+                    return_value=score_table(sequence),
+                ) as predict,
+            ):
+                transition = SapiensMutationTransition(top_k=2, mutate_chains=[chain])
+                children = transition.next_nodes(self.node)
+                predict.assert_called_once_with(seq=sequence, chain_type=chain)
+                self.assertEqual(
+                    [child.last_action for child in children], [(chain, 0, "Y"), (chain, 3, "Y")]
+                )
+                self.assertEqual([child.last_prob for child in children], [0.5, 0.5])
+                for child in children:
+                    self.assertEqual(getattr(child, other), getattr(self.node, other))
+                    self.assertNotEqual(getattr(child, selected), sequence)
+
+    def test_chemtsv3_loads_both_transition_names(self):
+        root = Path(__file__).resolve().parents[1]
+        for cls in (SapiensMutationTransition, BioPhiMutationTransition):
+            with self.subTest(name=cls.__name__):
+                loaded = class_from_package(root, "transition", cls.__name__)
+                self.assertIs(loaded, cls)
+                self.assertIs(loaded.next_nodes, SapiensMutationTransition.next_nodes)
+                self.assertIs(
+                    loaded.transitions_with_probs, SapiensMutationTransition.transitions_with_probs
+                )
 
     def test_kabat_boundaries_and_insertions(self):
         for label in (
@@ -133,13 +158,15 @@ class MutationTest(unittest.TestCase):
 
     def test_cdr_switch_filters_before_top_k(self):
         with (
-            patch("transition.biophi_mutation.AbChain", side_effect=self.number),
-            patch("transition.biophi_mutation.sapiens.predict_scores",
-                  side_effect=lambda seq, **kwargs: score_table(seq)),
+            patch("transition.sapiens_mutation.AbChain", side_effect=self.number),
+            patch(
+                "transition.sapiens_mutation.sapiens.predict_scores",
+                side_effect=lambda seq, **kwargs: score_table(seq),
+            ),
         ):
             for enabled, positions in [(False, [0, 3, 5]), (True, [0, 1, 2])]:
                 with self.subTest(allow_cdr_mutations=enabled):
-                    transition = BioPhiMutationTransition(top_k=3, allow_cdr_mutations=enabled)
+                    transition = SapiensMutationTransition(top_k=3, allow_cdr_mutations=enabled)
                     children = transition.next_nodes(self.node)
                     self.assertEqual(
                         [child.last_action for child in children],
@@ -153,16 +180,19 @@ class MutationTest(unittest.TestCase):
         scores.loc[1, "Y"] = float("nan")
         positions = list(map(Position, self.labels["H"][:3]))
         with (
-            patch("transition.biophi_mutation.AbChain", return_value=SimpleNamespace(positions=positions)),
-            patch("transition.biophi_mutation.sapiens.predict_scores", return_value=scores),
+            patch(
+                "transition.sapiens_mutation.AbChain",
+                return_value=SimpleNamespace(positions=positions),
+            ),
+            patch("transition.sapiens_mutation.sapiens.predict_scores", return_value=scores),
         ):
-            transition = BioPhiMutationTransition(mutate_chains=("H",), allow_cdr_mutations=True)
+            transition = SapiensMutationTransition(mutate_chains=("H",), allow_cdr_mutations=True)
             actions = [child.last_action for child in transition.next_nodes(self.node)]
             self.assertEqual(actions, [("H", 1, "A"), ("H", 2, "Y")])
 
     def test_quoted_false_cannot_enable_mutations(self):
         with self.assertRaisesRegex(TypeError, "allow_cdr_mutations"):
-            BioPhiMutationTransition(allow_cdr_mutations="false")
+            SapiensMutationTransition(allow_cdr_mutations="false")
 
 
 if __name__ == "__main__":

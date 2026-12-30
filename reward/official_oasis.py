@@ -163,12 +163,15 @@ class OfficialOASisScorer:
         return self.peptide_subject_count(peptide, chain) / self._subject_denominators[chain]
 
     def _score_chain(self, sequence: str, chain_type: str) -> OASisChainResult:
+        """Count windows that meet the prevalence threshold for this chain."""
         chain = self._normalize_chain_type(chain_type)
         seq = _normalize_sequence(sequence, f"{chain} sequence")
         peptides = _windows(seq)
         self._load_missing_peptides(peptides)
         eligible = self._eligible_hit_subjects[chain]
         denominator = self._subject_denominators[chain]
+        # Database lookups are cached by peptide. Each occurrence still counts
+        # as a separate position when the same sequence appears more than once.
         human = sum(
             (len(self._subjects_by_peptide[peptide] & eligible) / denominator)
             >= self.min_fraction_subjects
@@ -182,6 +185,7 @@ class OfficialOASisScorer:
         )
 
     def score_pair(self, heavy_sequence: str, light_sequence: str) -> OASisPairResult:
+        """Pool counts across both chains so every 9-mer position has equal weight."""
         heavy = self._score_chain(heavy_sequence, "H")
         light = self._score_chain(light_sequence, "L")
         total = heavy.total_peptides + light.total_peptides

@@ -336,6 +336,7 @@ class CDRStructureMixin:
         ref_map: dict[tuple[str, int, str, str], "Atom"],
         gen_map: dict[tuple[str, int, str, str], "Atom"],
     ) -> tuple[list["Atom"], list["Atom"]]:
+        """Match framework atoms by chain, residue number, insertion code and atom name."""
         if not ref_map or not gen_map:
             return ([], [])
         keys = set(ref_map.keys()) & set(gen_map.keys())
@@ -405,6 +406,8 @@ class CDRStructureMixin:
         if len(ref_fr_list) < 3 or len(ref_fr_list) != len(gen_fr_list):
             return 0.0
 
+        # Fit one transform to the shared VH and VL framework atoms. Applying
+        # it to every loop preserves each loop's displacement from the framework.
         try:
             self._ab2_superimposer.set_atoms(ref_fr_list, gen_fr_list)
             rot, tran = self._ab2_superimposer.rotran

@@ -71,15 +71,31 @@ class RewardRegressionTest(unittest.TestCase):
             self.assertAlmostEqual(score._cdr_rmsd_01(node), (1 + math.exp(-3)) / 2, places=12)
         self.assertEqual((parent.saves, candidate.saves), (2, 2))
 
-    def test_tm_calibration_midpoint_is_half(self):
+    def test_tm_calibration_matches_study_midpoint_and_scale(self):
         import numpy as np
 
-        reward = TmReward0to1.__new__(TmReward0to1)
-        reward.model = SimpleNamespace(predict=lambda embedding: [reward._mu])
         node = SimpleNamespace(heavy_seq="A" * 110, light_seq="C" * 100)
-        with patch("reward.tm_reward._get_ablang2_embedding", return_value=np.zeros(2)):
-            self.assertEqual(reward(node), 0.5)
-        self.assertEqual(node.extra_info["predicted_tm"], reward._mu)
+        with (
+            patch("reward.tm_reward.joblib.load") as load,
+            patch("reward.tm_reward._get_ablang2_embedding", return_value=np.zeros(2)),
+        ):
+            reward = TmReward0to1(model_path=__file__)
+            for tm in (38.9, 68.9, 98.9):
+                with self.subTest(tm=tm):
+                    load.return_value.predict.return_value = [tm]
+                    self.assertEqual(reward(node), 1.0 / (1.0 + math.exp(-(tm - 68.9) / 30.0)))
+                    self.assertEqual(node.extra_info["predicted_tm"], tm)
+
+    def test_missing_tm_calibration_fails_before_model_loading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "tm_mu_sigma.json"
+            with (
+                patch.object(TmReward0to1, "_STAT_PATH", missing),
+                patch("reward.tm_reward.joblib.load") as load,
+                self.assertRaisesRegex(FileNotFoundError, "tm_mu_sigma.json"),
+            ):
+                TmReward0to1(model_path=__file__)
+            load.assert_not_called()
 
 
 if __name__ == "__main__":

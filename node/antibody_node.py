@@ -15,17 +15,23 @@ def _read_fasta_records(path_or_text: str | os.PathLike) -> list[str]:
         text = str(path_or_text)
 
     records: list[str] = []
-    cur: list[str] = []
+    cur: list[str] | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
             continue
         if line.startswith(">"):
-            if cur:
+            if cur is not None:
+                if not cur:
+                    raise ValueError("Empty FASTA record. Expected VH followed by VL.")
                 records.append("".join(cur).upper())
-                cur = []
+            cur = []
             continue
+        if cur is None:
+            raise ValueError("A FASTA sequence must follow a header starting with '>'.")
         cur.append(line)
+    if cur == []:
+        raise ValueError("Empty FASTA record. Expected VH followed by VL.")
     if cur:
         records.append("".join(cur).upper())
     return records
@@ -60,18 +66,11 @@ class AntibodyNode(Node):
         # Empty root, for YAML compatibility.
         if key is None or str(key) == "":
             vh, vl = "", ""
-        elif isinstance(key, os.PathLike) or os.path.exists(str(key)):
+        elif isinstance(key, os.PathLike) or str(key).lstrip().startswith(">") or os.path.exists(str(key)):
             records = _read_fasta_records(key)
-            if len(records) < 2:
-                raise ValueError(
-                    f"Antibody FASTA root must contain at least 2 records (VH, VL): {key}"
-                )
-            vh, vl = records[0], records[1]
-        elif str(key).lstrip().startswith(">"):
-            records = _read_fasta_records(str(key))
-            if len(records) < 2:
-                raise ValueError("Inline FASTA root must contain at least 2 records (VH, VL).")
-            vh, vl = records[0], records[1]
+            if len(records) != 2:
+                raise ValueError("Antibody FASTA root must contain exactly two records (VH, VL).")
+            vh, vl = records
         else:
             text = str(key).strip()
             if "|" not in text:

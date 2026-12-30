@@ -22,20 +22,23 @@ def _get_ablang2_embedding(heavy_seq: str, light_seq: str):
 
 
 class TmReward0to1:
-    """Map the predicted Tm to a sigmoid score centered at the calibration mean."""
+    """Map predicted Tm in degrees Celsius to the sigmoid score in Methods §2.5."""
 
     _STAT_PATH = pathlib.Path(__file__).with_name("tm_mu_sigma.json")
-    try:
-        with _STAT_PATH.open() as fp:
-            _stats = json.load(fp)
-        _mu = float(_stats["mu"])
-        _sig = max(float(_stats["sigma"]), 1e-6)
-    except FileNotFoundError:
-        # These legacy defaults apply only when the calibration file is absent.
-        _mu = 70.0
-        _sig = 5.0
 
     def __init__(self, model_path: str):
+        # Only runs that use Tm require the study calibration. A different
+        # midpoint or scale would change the reward for the same prediction.
+        try:
+            with self._STAT_PATH.open() as fp:
+                stats = json.load(fp)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(
+                f"Missing Tm calibration file: {self._STAT_PATH}. "
+                "Restore reward/tm_mu_sigma.json from the repository."
+            ) from exc
+        self._mu = float(stats["mu"])
+        self._sig = max(float(stats["sigma"]), 1e-6)
         if not os.path.isfile(model_path):
             raise FileNotFoundError(f"model_path not found: {model_path}")
         self.model = joblib.load(model_path)
@@ -46,5 +49,6 @@ class TmReward0to1:
         if not hasattr(node, "extra_info"):
             node.extra_info = {}
         node.extra_info["predicted_tm"] = tm
+        # The midpoint maps to 0.5. The scale controls how gradually the score rises.
         z = (tm - self._mu) / self._sig
         return 1.0 / (1.0 + math.exp(-z))

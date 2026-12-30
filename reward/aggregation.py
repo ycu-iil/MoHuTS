@@ -43,6 +43,7 @@ def _aggrescan_window_size(seq_len: int) -> int:
 
 
 def _aggrescan_a4v_profile(seq: str) -> list[float]:
+    """Smooth A3V values and extend the nearest full-window mean to each end."""
     seq = (seq or "").strip().upper()
     if not seq:
         return []
@@ -97,6 +98,8 @@ class AggregationMixin:
         self._aggrescan_parent_h: float | None = None
         self._aggrescan_parent_pair: float | None = None
 
+        # Methods §2.5 uses separate scales for the VH sigmoid and the increase
+        # in paired-chain propensity that halves the penalty factor.
         self._aggrescan_h_half_gap = 5.211315
         self._aggrescan_pair_guard_half_gap = 3.973924
 
@@ -136,6 +139,7 @@ class AggregationMixin:
             na4vss_pair = ((len(vh) * na4vss_h) + (len(vl) * na4vss_l)) / float(len(vh) + len(vl))
 
             if self._aggrescan_parent_h is not None and self._aggrescan_parent_pair is not None:
+                # Equal parental and candidate VH propensities give a score of 0.5.
                 x_h = (self._aggrescan_parent_h - na4vss_h) / max(self._aggrescan_h_half_gap, 1e-6)
                 score_h = 1.0 / (1.0 + math.exp(-x_h))
 

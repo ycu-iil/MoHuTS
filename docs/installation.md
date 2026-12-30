@@ -91,6 +91,7 @@ env -u PYTHONPATH python -m chemtsv3.cli.generation \
 
 Results are written beneath
 `generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
-Check initialization messages, candidate records and the CSV before increasing
-the budget. See [results](../README.md#results) and
+Check that the CSV contains five rows of data and all four score columns.
+For the full study settings and seeds, see the [reproduction guide](reproduction.md).
+See [results](../README.md#results) and
 [troubleshooting](development.md#troubleshooting).

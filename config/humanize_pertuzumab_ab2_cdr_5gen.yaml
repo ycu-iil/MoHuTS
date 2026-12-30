@@ -1,10 +1,11 @@
-# ChemTSv3 review run: current OASis/reward settings, five generations only.
+# Quick check: evaluate five distinct Pertuzumab VH/VL pairs.
+# For the published searches, see docs/reproduction.md.
 output_dir: generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab
 max_generations: 5
 debug: false
-root: sandbox/start_parental_pertuzumab.fa
+root: &parent sandbox/start_parental_pertuzumab.fa
 node_class: AntibodyNode
-transition_class: BioPhiMutationTransition
+transition_class: SapiensMutationTransition
 transition_args:
   top_k: 16
   mutate_chains:
@@ -12,7 +13,7 @@ transition_args:
   - L
   allow_cdr_mutations: false  # Study setting. Set true to include Kabat CDRs.
   use_anarcii: false  # Use the study's ANARCI backend for Kabat numbering.
-reward_class: HumannessRewardOfficialOASis01
+reward_class: MoHuTSReward
 reward_args:
   oasis_db: ${OASIS_DB_PATH}
   oasis_min_fraction_subjects: 0.10
@@ -21,8 +22,7 @@ reward_args:
   w_tm: 0.2
   w_cdr_rmsd: 0.1
   w_aggrescan: 0.3
-  start_mouse_vh: EVQLQQSGPELVKPGTSVKISCKASGFTFTDYTMDWVKQSHGKSLEWIGDVNPNSGGSIYNQRFKGKASLTVDRSSRIVYMELRSLTFEDTAVYYCARNLGPSFYFDYWGQGTTLTVSS
-  start_mouse_vl: DTVMTQSHKIMSTSVGDRVSITCKASQDVSIGVAWYQQRPGQSPKLLIYSASYRYTGVPDRFTGSGSGTDFTFTISSVQAEDLAVYYCQQYYIYPYTFGGGTKLEIK
+  parent_fasta: *parent
   ab2_enable: true
   ab2_overwrite: false
   ab2_numbering: imgt

@@ -12,10 +12,10 @@ import unittest
 from unittest.mock import patch
 
 from chemtsv3.generator import MCTS
-from chemtsv3.utils import conf_from_yaml, generator_from_conf
+from chemtsv3.utils import class_from_package, conf_from_yaml, generator_from_conf
 
 from policy.research_uct import ResearchUCT
-from reward.mohuts_reward import HumannessRewardOfficialOASis01
+from reward.mohuts_reward import HumannessRewardOfficialOASis01, MoHuTSReward
 from tests.check_official_oasis import build_synthetic_db
 
 
@@ -32,6 +32,36 @@ class RewardIntegrationTest(unittest.TestCase):
         build_synthetic_db(self.db)
         self.conf = conf_from_yaml(ROOT / "config/humanize_pertuzumab_ab2_cdr_5gen.yaml")
         self.oasis_only = {key: float(key == "w_oasis") for key in WEIGHTS}
+        self.parent = Path(self.tmp.name) / "parent.fa"
+        self.parent.write_text(">VH\nAAAAA\nAAAAC\n>VL\nCCCCCCCCCCC\n")
+
+    def test_chemtsv3_discovers_current_and_legacy_reward_names(self):
+        for cls in (MoHuTSReward, HumannessRewardOfficialOASis01):
+            with self.subTest(name=cls.__name__):
+                self.assertIs(class_from_package(str(ROOT), "reward", cls.__name__), cls)
+
+    def test_parent_fasta_and_legacy_arguments_use_the_same_references(self):
+        seqs = dict(start_mouse_vh="AAAAAAAAAC", start_mouse_vl="CCCCCCCCCCC")
+        args = dict(oasis_db=str(self.db), **self.oasis_only)
+        legacy = HumannessRewardOfficialOASis01(**args, **seqs)
+        for extra in ({}, seqs):
+            with self.subTest(inline=bool(extra)), patch.object(MoHuTSReward, "_init_structure") as init:
+                reward = MoHuTSReward(parent_fasta=self.parent, **args, **extra)
+                self.assertEqual(init.call_args.kwargs["start_mouse_vh"], seqs["start_mouse_vh"])
+                self.assertEqual(init.call_args.kwargs["start_mouse_vl"], seqs["start_mouse_vl"])
+                self.assertEqual(reward._aggrescan_parent_h, legacy._aggrescan_parent_h)
+                self.assertEqual(reward._aggrescan_parent_pair, legacy._aggrescan_parent_pair)
+
+    def test_conflicting_parent_sequences_fail_before_inference(self):
+        for field in ("start_mouse_vh", "start_mouse_vl"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                MoHuTSReward(oasis_db=str(self.db), parent_fasta=self.parent, **{field: "AAA"})
+
+    def test_parent_fasta_requires_exactly_two_records(self):
+        for records in (1, 3):
+            self.parent.write_text(">chain\nAAAAAAAAAA\n" * records)
+            with self.subTest(records=records), self.assertRaisesRegex(ValueError, "exactly two"):
+                MoHuTSReward(oasis_db=str(self.db), parent_fasta=self.parent)
 
     def test_study_uct_draws_only_from_exact_maxima(self):
         policy = ResearchUCT(**self.conf["policy_args"])
@@ -50,7 +80,8 @@ class RewardIntegrationTest(unittest.TestCase):
         # only enabled objective so learned model weights are unnecessary.
         conf = copy.deepcopy(self.conf)
         conf["output_dir"] = str(Path(self.tmp.name) / "v3")
-        conf["root"] = "AAAAAAAAAC|CCCCCCCCCCC"
+        self.assertEqual(conf["root"], conf["reward_args"]["parent_fasta"])
+        conf["root"] = conf["reward_args"]["parent_fasta"] = str(self.parent)
         conf["seed"] = 1
         conf["reward_args"].update(self.oasis_only)
         conf["reward_args"].update(oasis_db=str(self.db), ab2_enable=False)
@@ -60,7 +91,7 @@ class RewardIntegrationTest(unittest.TestCase):
         self.assertFalse(generator.avoid_duplicates)
         self.assertFalse(generator.transition.use_anarcii)
         self.assertFalse(generator.transition.allow_cdr_mutations)
-        self.assertIsInstance(generator.reward, HumannessRewardOfficialOASis01)
+        self.assertIs(type(generator.reward), MoHuTSReward)
         self.assertEqual(generator.n_eval_width, 1)
         values, reward = generator._eval(generator.root)
         self.assertEqual(generator.reward.objective_names(), COLUMNS)
@@ -69,6 +100,7 @@ class RewardIntegrationTest(unittest.TestCase):
 
     def test_four_objective_config_and_product(self):
         args = dict(self.conf["reward_args"], oasis_db=str(self.db))
+        args["parent_fasta"] = ROOT / args["parent_fasta"]
         self.assertEqual({k: v for k, v in args.items() if k.startswith("w_")}, WEIGHTS)
 
         def reference(reward, **kwargs):
@@ -76,7 +108,7 @@ class RewardIntegrationTest(unittest.TestCase):
             reward._start_mouse_cdr_atoms = {"H1": [1]}
             reward._start_mouse_fr_atom_map = {"H": 1}
 
-        cls = HumannessRewardOfficialOASis01
+        cls = MoHuTSReward
         with (
             patch("reward.mohuts_reward.TmReward0to1") as tm,
             patch.object(cls, "_init_structure", reference),
@@ -90,9 +122,16 @@ class RewardIntegrationTest(unittest.TestCase):
             self.assertEqual(values, [0.8, 0.7, 0.9, 0.6])
             self.assertAlmostEqual(total, 0.8 ** 0.4 * 0.7 ** 0.2 * 0.9 ** 0.1 * 0.6 ** 0.3)
             self.assertEqual(reward(node), total)
+            # The defaults, shipped YAML and proportional integer weights
+            # must all give the exact same floating-point result.
+            unweighted = {k: v for k, v in args.items() if k not in WEIGHTS}
+            for weights in ({}, dict(w_oasis=4, w_tm=2, w_cdr_rmsd=1, w_aggrescan=3)):
+                other = cls(**unweighted, **weights)
+                self.assertEqual({k: getattr(other, k) for k in WEIGHTS}, WEIGHTS)
+                self.assertEqual(other(node), total)
 
     def test_four_columns_and_single_weight_replay(self):
-        reward = HumannessRewardOfficialOASis01(oasis_db=str(self.db), **self.oasis_only)
+        reward = MoHuTSReward(oasis_db=str(self.db), **self.oasis_only)
         self.assertEqual(reward.objective_names(), COLUMNS)
         values = [0.2, 0.3, 0.4, 0.5]
         for index, active in enumerate(WEIGHTS):
@@ -106,7 +145,7 @@ class RewardIntegrationTest(unittest.TestCase):
     def test_requested_cdr_requires_initialized_reference(self):
         weights = dict(self.oasis_only, w_oasis=0.9, w_cdr_rmsd=0.1)
         with self.assertRaisesRegex(RuntimeError, "ABodyBuilder2/CDR-RMSD"):
-            HumannessRewardOfficialOASis01(
+            MoHuTSReward(
                 oasis_db=str(self.db), ab2_enable=False, **weights
             )
 
@@ -114,7 +153,7 @@ class RewardIntegrationTest(unittest.TestCase):
         def failed_reference(reward, **kwargs):
             reward.w_cdr_rmsd = 0.0
 
-        cls = HumannessRewardOfficialOASis01
+        cls = MoHuTSReward
         weights = dict(self.oasis_only, w_oasis=0.9, w_cdr_rmsd=0.1)
         with patch.object(cls, "_init_structure", failed_reference):
             with self.assertRaisesRegex(RuntimeError, "ABodyBuilder2/CDR-RMSD"):
