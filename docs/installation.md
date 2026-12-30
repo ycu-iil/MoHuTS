@@ -2,10 +2,7 @@
 
 Use this guide for the
 [multi-objective example](../config/humanize_pertuzumab_ab2_cdr_5gen.yaml).
-It expands the setup instructions in the [README](../README.md#how-to-set-up).
-The November 7 validation used a fresh Linux CPU environment and the real
-four-objective pipeline. The tested scope and later regression checks are
-recorded in the [validation notes](../STATUS_FOR_REVIEW.md).
+It expands the setup instructions in the [README](../README.md#installation).
 
 ## 1. Create a separate environment
 
@@ -73,7 +70,7 @@ is not required.
 | Sapiens | The [Sapiens package](https://github.com/Merck/Sapiens) retrieves pretrained weights on first use |
 | AbLang2 paired weights | Retrieved by the [AbLang2 package](https://github.com/oxpig/AbLang2) when first initialized |
 | ABodyBuilder2 weights | Retrieved using the [ImmuneBuilder package](https://github.com/oxpig/ImmuneBuilder) and its official download mechanism |
-| Trained Tm predictor | Included at [`transition/ablang2_tm_lgbm.pkl`](../transition/ablang2_tm_lgbm.pkl); see [distribution status](../LICENSE_NOTES.md) |
+| Trained Tm predictor | Included at [`transition/ablang2_tm_lgbm.pkl`](../transition/ablang2_tm_lgbm.pkl) ([CC BY-NC 4.0](../transition/ablang2_tm_lgbm.pkl.license)) |
 | Score calibration | Included in [`reward/tm_mu_sigma.json`](../reward/tm_mu_sigma.json) |
 
 Allow network access on first use when a package needs to retrieve weights.
@@ -95,5 +92,5 @@ env -u PYTHONPATH python -m chemtsv3.cli.generation \
 Results are written beneath
 `generation_results/test_official_oasis_tm_cdr_aggrescan_pertuzumab/`.
 Check initialization messages, candidate records and the CSV before increasing
-the budget. See [outputs](../README.md#outputs) and
+the budget. See [results](../README.md#results) and
 [troubleshooting](development.md#troubleshooting).

@@ -1,8 +1,7 @@
 # Development and troubleshooting
 
 These optional checks help diagnose installation and integration issues.
-For antibody optimization with all four objectives, follow the
-[README Quick start](../README.md#quick-start).
+See the [README](../README.md#usage) for the four-objective example.
 
 ## Core environment
 
@@ -58,15 +57,21 @@ through ChemTSv3 using a synthetic OASis database:
 python -m unittest discover -v
 ```
 
-See [validation status and provenance](../STATUS_FOR_REVIEW.md) for recorded
-results, including the Linux CPU four-objective check.
+## Migrating older configurations
+
+Use `BioPhiMutationTransition` and remove `humanize_enable` from
+`transition_args`. The search now starts directly from the parental pair.
+The separate option `allow_cdr_mutations` controls whether substitutions can
+include Kabat CDR positions. It defaults to `false` and does not affect the
+CDR-RMSD weight.
+
+Archived four-objective CSV files contain extra columns. Before reusing one
+in ChemTSv3, select the eight columns listed below in the order shown.
 
 ## Additional settings and output details
 
-The example keeps `transition_args.allow_cdr_mutations: false`,
-`reward_args.ab2_enable: true` and
+The example sets `reward_args.ab2_enable: true` and
 `generator_args.discard_unneeded_states: false`.
-The CDR mutation switch controls proposal eligibility independently of CDR-RMSD scoring.
 
 `generator_args.logging_interval: 1` can help inspect short diagnostic runs.
 `generator_args.save_on_completion` requests checkpoint saving and is disabled
@@ -78,9 +83,8 @@ columns in the main example are `_oasis_01`, `_tm_01`, `_cdr_rmsd_01` and
 `_aggrescan_na4vss_pair_01`.
 Tm and CDR columns contain normalized scores, not raw temperatures or RMSDs.
 
-Record the Git commit, environment, input FASTA, configuration and external
-model/database versions with the results. A random seed alone does not establish
-equivalence across software versions.
+Repeating structure refinement can change CDR scores and search order even
+with the same random seed.
 
 ## Troubleshooting
 
@@ -92,7 +96,4 @@ equivalence across software versions.
 | ABodyBuilder2/CDR-RMSD initialization fails | Check ANARCI/HMMER, OpenMM, pdbfixer, weights and parental references; the official wrapper stops when requested objectives fail to initialize |
 | `AbChain alignment failed` | Check VH/VL order, variable-domain sequences and AbNumber with ANARCI/HMMER. The current transition continues without CDR exclusion on numbering failure; reject such a run if CDR preservation is required |
 | Plotting fails on a headless machine | Set `MPLBACKEND=Agg` before running ChemTSv3 to save plots without a display |
-| Empty CSV | Let the process exit and check the log for errors. In the pre-`cbf2108` version an ImmuneBuilder import could disable ChemTSv3 logging globally. The CDR module now restores the previous logging threshold after the import. |
-
-See the [validation record](../STATUS_FOR_REVIEW.md) for the checks on real and
-fixture inputs.
+| Empty CSV | Let the process exit and check the log for errors. |
