@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use MoHuTS, please cite the bioRxiv preprint below."
+type: software
+title: "MoHuTS: Multi-objective Humanization Tree Search"
+authors:
+  - name: "MoHuTS contributors"
+repository-code: "https://github.com/ycu-iil/MoHuTS"
+preferred-citation:
+  type: article
+  title: "MoHuTS: Developability-Aware Antibody Humanization Using Multi-Objective Tree Search"
+  authors:
+    - family-names: Yoshimura
+      given-names: Kiichi
+    - family-names: Fujii
+      given-names: Satoru
+    - family-names: Ishida
+      given-names: Shoichi
+    - family-names: Terayama
+      given-names: Kei
+  journal: bioRxiv
+  year: 2026
+  doi: "10.64898/2026.11.24.768826"
+  url: "https://doi.org/10.64898/2026.11.24.768826"

@@ -1,15 +1,16 @@
 # MoHuTS
 
-MoHuTS (Multi-objective Humanization Tree Search) extends
-[ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3)
-for antibody humanization. It uses Monte Carlo tree search to evaluate paired
-heavy and light chains for humanness, predicted thermal stability, CDR structural
-similarity and aggregation propensity.
+Multi-objective Humanization Tree Search (MoHuTS)
+for antibody humanization and developability optimization.
 
-## Paper
+[Paper](https://doi.org/10.64898/2026.11.24.768826) |
+[Results](#results) |
+[Installation](#installation)
 
-Kiichi Yoshimura, Satoru Fujii, Shoichi Ishida, Hiroki Shirai and Kei Terayama.
-*MoHuTS: Developability-Aware Antibody Humanization Using Multi-Objective Tree Search*.
+MoHuTS extends [ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3)
+and uses Monte Carlo tree search to evaluate paired heavy and light chains for
+humanness, predicted thermal stability, CDR structural similarity and aggregation
+propensity.
 
 ## Installation
 
@@ -57,12 +58,30 @@ the combined `reward` and the four [component scores](docs/development.md#additi
 
 ## Citation
 
-Please cite the [MoHuTS paper](#paper) and the methods you use from
-[ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3#how-to-cite),
-[BioPhi/Sapiens/OASis](https://github.com/Merck/BioPhi),
-[AbLang2](https://github.com/oxpig/AbLang2#citation),
-[ImmuneBuilder/ABodyBuilder2](https://github.com/oxpig/ImmuneBuilder#citing-this-work)
-and [AGGRESCAN](https://doi.org/10.1186/1471-2105-8-65).
+Yoshimura K, Fujii S, Ishida S, Terayama K.
+[**MoHuTS: Developability-Aware Antibody Humanization Using Multi-Objective Tree Search**](https://doi.org/10.64898/2026.11.24.768826).
+*bioRxiv* (2026).
+
+```bibtex
+@article{Yoshimura2026MoHuTS,
+  author  = {Yoshimura, Kiichi and Fujii, Satoru and Ishida, Shoichi and Terayama, Kei},
+  title   = {{MoHuTS}: Developability-Aware Antibody Humanization Using Multi-Objective Tree Search},
+  journal = {bioRxiv},
+  year    = {2026},
+  doi     = {10.64898/2026.11.24.768826},
+  url     = {https://doi.org/10.64898/2026.11.24.768826}
+}
+```
+
+## References
+
+Please also cite the methods you use.
+
+- [ChemTSv3](https://github.com/molecule-generator-collection/ChemTSv3#how-to-cite)
+- [BioPhi/Sapiens/OASis](https://github.com/Merck/BioPhi)
+- [AbLang2](https://github.com/oxpig/AbLang2#citation)
+- [ImmuneBuilder/ABodyBuilder2](https://github.com/oxpig/ImmuneBuilder#citing-this-work)
+- [AGGRESCAN](https://doi.org/10.1186/1471-2105-8-65)
 
 ## License
 
